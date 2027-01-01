@@ -54,12 +54,14 @@ npm test
 
 The demo drives a local demo site with a real browser, then tries
 example.com if your network allows. On Windows, open the folder in VS Code
-and run the same commands in its terminal.
+and run the same commands in its terminal. If PowerShell says running
+scripts is disabled (`npm.ps1 cannot be loaded`), use `npm.cmd` /
+`npx.cmd` instead of `npm` / `npx` — same tools, no settings change.
 
 To force Chromium instead of Firefox:
 
 ```powershell
-$env:AMIVERA_ENGINE = "chromium"; npm run demo
+$env:AMIVERA_ENGINE = "chromium"; npm.cmd run demo
 ```
 
 ## Measured, not promised
@@ -70,7 +72,7 @@ Three benchmarks ship in this repo. Numbers are dated snapshots
 | Benchmark | Command | Result |
 | --- | --- | --- |
 | Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 6,515 tokens vs 24,261 raw HTML = **73.1% fewer** |
-| Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,167 vs 57,205 raw HTML = **71.7% fewer** |
+| Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,173 vs 57,259 raw HTML = **71.8% fewer**, all over HTTPS (Windows, 2027-01-01; Wikipedia/Hacker News/MDN reachable) |
 | Baseline | `npm run benchmark:baseline` | Page map 3,273 vs Playwright ARIA snapshot 3,577 = **8.5% fewer overall** (cheaper on 4/10 pages); 42.7% fewer than cleaned HTML |
 
 The honest part: plain visible text is smaller still — but text can't be

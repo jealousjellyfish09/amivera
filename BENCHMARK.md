@@ -1,9 +1,9 @@
 # Amivera Benchmark
 
-Generated 2027-01-01T10:04:13.293Z · engine: firefox
+Generated 2027-01-01T11:03:55.738Z · engine: firefox
 
 **9/9 tasks passed (100%)** ·
-average task 595 ms · 39 actions total.
+average task 653 ms · 39 actions total.
 
 Page maps cost **6515 tokens** for the page states
 these tasks touched, versus **24261 tokens** of raw
@@ -13,15 +13,15 @@ HTML (**73.1% fewer**) and
 
 | | Task | Actions | ms | Page-map tokens | Raw-HTML tokens | Visible-text tokens | Saved vs HTML |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ✅ | Find the cheapest product in the shop | 3 | 724 | 557 | 1639 | 172 | 66% |
-| ✅ | Add a specific product via duplicate "Add to cart" buttons (stable id) | 4 | 657 | 1114 | 3291 | 351 | 66.2% |
-| ✅ | Search + category + max-price filter | 4 | 542 | 721 | 3266 | 242 | 77.9% |
-| ✅ | Multi-step signup form (text, password, select, checkbox) | 6 | 834 | 1176 | 4699 | 270 | 75% |
-| ✅ | Extract article facts from JSON-LD structured data | 2 | 261 | 292 | 1444 | 433 | 79.8% |
-| ✅ | Read a data table (top region + a specific cell) | 2 | 196 | 264 | 1076 | 129 | 75.5% |
-| ✅ | Open and close a modal dialog (disabled button refused) | 6 | 737 | 945 | 3609 | 309 | 73.8% |
-| ✅ | Walk pagination to find an item on page 3 | 6 | 915 | 864 | 2922 | 229 | 70.4% |
-| ✅ | Approval gate blocks checkout + account deletion until approved | 6 | 486 | 582 | 2315 | 153 | 74.9% |
+| ✅ | Find the cheapest product in the shop | 3 | 760 | 557 | 1639 | 172 | 66% |
+| ✅ | Add a specific product via duplicate "Add to cart" buttons (stable id) | 4 | 732 | 1114 | 3291 | 351 | 66.2% |
+| ✅ | Search + category + max-price filter | 4 | 603 | 721 | 3266 | 242 | 77.9% |
+| ✅ | Multi-step signup form (text, password, select, checkbox) | 6 | 926 | 1176 | 4699 | 270 | 75% |
+| ✅ | Extract article facts from JSON-LD structured data | 2 | 220 | 292 | 1444 | 433 | 79.8% |
+| ✅ | Read a data table (top region + a specific cell) | 2 | 171 | 264 | 1076 | 129 | 75.5% |
+| ✅ | Open and close a modal dialog (disabled button refused) | 6 | 765 | 945 | 3609 | 309 | 73.8% |
+| ✅ | Walk pagination to find an item on page 3 | 6 | 1171 | 864 | 2922 | 229 | 70.4% |
+| ✅ | Approval gate blocks checkout + account deletion until approved | 6 | 533 | 582 | 2315 | 153 | 74.9% |
 
 ## Task details
 
