@@ -45,6 +45,9 @@ const PAGE = `<!doctype html>
   <div id="greeting" role="status"></div>
   <div id="confirmation" role="status"></div>
   <p><a href="/about">About Amivera</a></p>
+  <p><a href="/hard">Hard sites playground</a></p>
+  <p><a href="/about" target="_blank" rel="noopener">About in new tab</a></p>
+  <p><a href="/download/report.txt" download>Download report</a></p>
   <p><a href="https://example.com/">External example site</a></p>
   <p><a href="https://example.com/" target="_blank" rel="noopener">External popup site</a></p>
   <p><a href="/redirect-outside">Redirect outside</a></p>
@@ -79,6 +82,52 @@ const ABOUT = `<!doctype html>
 local-first, with no telemetry and no account.</p>
 <p><a href="/">Back to the Demo Garden</a></p></main></body></html>`;
 
+const HARD = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Hard Sites Playground</title></head>
+<body><main>
+<h1>Hard Sites Playground</h1>
+<section aria-label="Shadow section">
+  <h2>Shadow DOM</h2>
+  <amivera-widget></amivera-widget>
+</section>
+<section aria-label="Frame section">
+  <h2>Iframes</h2>
+  <iframe src="/frame" title="Friendly frame" width="400" height="160"></iframe>
+  <iframe src="https://example.com/" title="Outside frame" width="400" height="120"></iframe>
+</section>
+<section aria-label="Dynamic section">
+  <h2>Dynamic content</h2>
+  <div id="dynamic-slot"><p>Loading treasure…</p></div>
+</section>
+<p><a href="/">Back to the Demo Garden</a></p>
+</main>
+<script>
+  class AmiveraWidget extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = '<label>Shadow name <input placeholder="Shadow name"></label>' +
+        '<button type="button">Shadow action</button><span id="out"></span>';
+      root.querySelector('button').addEventListener('click', () => {
+        root.querySelector('button').textContent = 'Shadow clicked';
+        root.querySelector('#out').textContent = 'Hello from shadow';
+      });
+    }
+  }
+  customElements.define('amivera-widget', AmiveraWidget);
+  setTimeout(() => {
+    document.getElementById('dynamic-slot').innerHTML =
+      '<button type="button">Delayed treasure</button><p>Treasure arrived</p>';
+  }, 900);
+</script>
+</body></html>`;
+
+const FRAME = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Friendly Frame</title></head>
+<body><h2>Inside the frame</h2>
+<label>Frame name <input placeholder="Frame name"></label>
+<button type="button" onclick="this.textContent='Frame clicked'">Frame action</button>
+</body></html>`;
+
 export function startDemoSite(port = 0) {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
@@ -87,8 +136,23 @@ export function startDemoSite(port = 0) {
         res.end();
         return;
       }
+      if (req.url.startsWith('/download/')) {
+        const body = 'Amivera download report\nTrue friend for every AI.\n';
+        res.writeHead(200, {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': 'attachment; filename="report.txt"',
+          'content-length': Buffer.byteLength(body),
+        });
+        res.end(body);
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(req.url.startsWith('/about') ? ABOUT : PAGE);
+      res.end(
+        req.url.startsWith('/about') ? ABOUT
+          : req.url.startsWith('/hard') ? HARD
+            : req.url.startsWith('/frame') ? FRAME
+              : PAGE,
+      );
     });
     server.listen(port, '127.0.0.1', () => {
       const address = server.address();
