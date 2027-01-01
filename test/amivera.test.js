@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Amivera } from '../src/amivera.js';
 import { startDemoSite } from '../src/demo-site.js';
 import { startBenchSite } from '../src/bench-site.js';
@@ -131,9 +132,23 @@ test('screenshot returns PNG bytes', async () => {
 });
 
 test('MCP server lists tools and runs a real tool call', async () => {
-  const child = spawn(process.execPath, ['src/mcp-server.js'], {
-    cwd: new URL('..', import.meta.url).pathname,
+  // fileURLToPath (not URL.pathname): on Windows pathname yields
+  // "/C:/Users/..." — an invalid cwd that makes spawn fail with a
+  // misleading ENOENT naming node.exe itself.
+  const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+  const mcpServerPath = fileURLToPath(new URL('../src/mcp-server.js', import.meta.url));
+  const child = spawn(process.execPath, [mcpServerPath], {
+    cwd: projectRoot,
+    windowsHide: true,
     stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  let spawnError = null;
+  child.on('error', (err) => {
+    spawnError = new Error(
+      `failed to spawn MCP server: execPath=${process.execPath} script=${mcpServerPath} cwd=${projectRoot}: ${err.message}`,
+    );
+    for (const pending of replies.values()) pending.reject(spawnError);
+    replies.clear();
   });
   const replies = new Map();
   let buffer = '';
@@ -145,14 +160,15 @@ test('MCP server lists tools and runs a real tool call', async () => {
       buffer = buffer.slice(index + 1);
       if (!line.trim()) continue;
       const msg = JSON.parse(line);
-      replies.get(msg.id)?.(msg);
+      replies.get(msg.id)?.resolve(msg);
     }
   });
   let nextId = 1;
   const rpc = (method, params) =>
     new Promise((resolve, reject) => {
+      if (spawnError) return reject(spawnError);
       const id = nextId++;
-      replies.set(id, resolve);
+      replies.set(id, { resolve, reject });
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
       setTimeout(() => reject(new Error(`MCP timeout: ${method}`)), 30000);
     });
