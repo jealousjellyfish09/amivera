@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { after, before, test } from 'node:test';
+import { Amivera } from '../src/amivera.js';
+import { startDemoSite } from '../src/demo-site.js';
+import { startBenchSite } from '../src/bench-site.js';
+
+let site;
+let amivera;
+
+before(async () => {
+  site = await startDemoSite();
+  amivera = new Amivera();
+  await amivera.launch();
+  console.log(`Engine used in tests: ${amivera.engineUsed}${amivera.fallbackReason ? ` (${amivera.fallbackReason})` : ''}`);
+});
+
+after(async () => {
+  await amivera.shutdown();
+  site.server.close();
+});
+
+async function freshSession(options = {}) {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50, ...options });
+  await amivera.navigate(session.sessionId, site.url);
+  return session.sessionId;
+}
+
+test('page map has stable ids, names, roles, and a token estimate', async () => {
+  const id = await freshSession();
+  const first = await amivera.getPageMap(id);
+  await amivera.navigate(id, site.url);
+  const second = await amivera.getPageMap(id);
+  assert.deepEqual(
+    first.elements.map((e) => e.id),
+    second.elements.map((e) => e.id),
+    'same page must produce the same element ids',
+  );
+  assert.ok(first.tokenEstimate > 0);
+  assert.ok(first.elements.some((e) => e.role === 'heading' && e.name === 'Amivera Demo Garden'));
+  assert.ok(first.elements.some((e) => e.role === 'button' && e.name === 'Show greeting'));
+  assert.ok(first.elements.some((e) => e.role === 'textbox' && e.name === 'Your name'));
+  await amivera.closeSession(id);
+});
+
+test('fill_form and click_by_name drive dynamic content, with receipts', async () => {
+  const id = await freshSession();
+  const fill = await amivera.fillForm(id, { 'Your name': 'Nova', Message: 'Hello friend' });
+  assert.equal(fill.success, true);
+  assert.equal(fill.filled.length, 2);
+  const click = await amivera.clickByName(id, 'Show greeting');
+  assert.equal(click.success, true);
+  assert.equal(click.receipt.action, 'click_by_name');
+  assert.ok(click.receipt.before.url.includes('127.0.0.1'));
+  const extracted = await amivera.extractText(id);
+  assert.match(extracted.text, /Hello, Nova!/);
+  await amivera.closeSession(id);
+});
+
+test('extract_text returns structured data first, trust label, and provenance', async () => {
+  const id = await freshSession();
+  const extracted = await amivera.extractText(id);
+  assert.equal(extracted.trust, 'untrusted_data');
+  assert.equal(extracted.provenance.sourceUrl, site.url);
+  assert.ok(extracted.provenance.extractedAt);
+  assert.equal(extracted.structuredData[0].name, 'Amivera Demo Garden');
+  assert.match(extracted.meta.description, /demo site/i);
+  await amivera.closeSession(id);
+});
+
+test('approval gate blocks irreversible actions until approved', async () => {
+  const id = await freshSession();
+  const blocked = await amivera.clickByName(id, 'Place order');
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.status, 'approval_required');
+  let extracted = await amivera.extractText(id);
+  assert.doesNotMatch(extracted.text, /Order confirmed/);
+  const approved = await amivera.clickByName(id, 'Place order', { approved: true });
+  assert.equal(approved.success, true);
+  extracted = await amivera.extractText(id);
+  assert.match(extracted.text, /Order confirmed/);
+  await amivera.closeSession(id);
+});
+
+test('allowed domains and action budget are enforced', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 2 });
+  const blocked = await amivera.navigate(session.sessionId, 'https://example.com/');
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.status, 'domain_not_allowed');
+  await amivera.navigate(session.sessionId, site.url);
+  const overBudget = await amivera.navigate(session.sessionId, site.url);
+  assert.equal(overBudget.success, false);
+  assert.equal(overBudget.status, 'budget_exceeded');
+  await amivera.closeSession(session.sessionId);
+});
+
+test('sessions are isolated and cleaned up on close', async () => {
+  const a = await freshSession();
+  await amivera.fillForm(a, { 'Your name': 'Nova' });
+  await amivera.clickByName(a, 'Show greeting'); // writes localStorage in session A
+  await amivera.closeSession(a);
+  assert.equal(amivera.listSessions().some((s) => s.sessionId === a), false);
+
+  const b = await freshSession();
+  const extracted = await amivera.extractText(b);
+  assert.doesNotMatch(extracted.text, /Welcome back/, 'session B must not see session A storage');
+  await amivera.closeSession(b);
+});
+
+test('snapshot and rollback restore the session URL', async () => {
+  const id = await freshSession();
+  const snap = await amivera.snapshotSession(id);
+  assert.equal(snap.success, true);
+  await amivera.navigate(id, `${site.url}about`);
+  let map = await amivera.getPageMap(id);
+  assert.match(map.title, /About Amivera/);
+  const rolled = await amivera.rollbackSession(id, snap.snapshotId);
+  assert.equal(rolled.success, true);
+  map = await amivera.getPageMap(id);
+  assert.match(map.title, /Demo Garden/);
+  await amivera.closeSession(id);
+});
+
+test('screenshot returns PNG bytes', async () => {
+  const id = await freshSession();
+  const shot = await amivera.screenshot(id);
+  assert.equal(shot.success, true);
+  assert.equal(shot.mimeType, 'image/png');
+  assert.ok(shot.bytes > 1000);
+  await amivera.closeSession(id);
+});
+
+test('MCP server lists tools and runs a real tool call', async () => {
+  const child = spawn(process.execPath, ['src/mcp-server.js'], {
+    cwd: new URL('..', import.meta.url).pathname,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const replies = new Map();
+  let buffer = '';
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, index);
+      buffer = buffer.slice(index + 1);
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      replies.get(msg.id)?.(msg);
+    }
+  });
+  let nextId = 1;
+  const rpc = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      replies.set(id, resolve);
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      setTimeout(() => reject(new Error(`MCP timeout: ${method}`)), 30000);
+    });
+
+  try {
+    const init = await rpc('initialize', { protocolVersion: '2024-11-05' });
+    assert.equal(init.result.serverInfo.name, 'amivera');
+    const list = await rpc('tools/list');
+    const names = list.result.tools.map((t) => t.name);
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts']) {
+      assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
+    }
+    const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
+    const session = JSON.parse(opened.result.content[0].text);
+    assert.ok(session.sessionId);
+    const nav = await rpc('tools/call', { name: 'navigate', arguments: { session_id: session.sessionId, url: site.url } });
+    assert.equal(JSON.parse(nav.result.content[0].text).success, true);
+    const map = await rpc('tools/call', { name: 'get_page_map', arguments: { session_id: session.sessionId } });
+    assert.ok(JSON.parse(map.result.content[0].text).elements.length > 3);
+    await rpc('tools/call', { name: 'close_session', arguments: { session_id: session.sessionId } });
+  } finally {
+    child.stdin.end();
+    child.kill();
+  }
+});
+
+test('benchmark site: duplicate names resolve to the button, not the nav link', async () => {
+  const bench = await startBenchSite();
+  try {
+    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+    const id = session.sessionId;
+    await amivera.navigate(id, `${bench.url}search`);
+    await amivera.fillForm(id, { 'Search products': 'lamp', Category: 'Lighting', 'Maximum price': '50' });
+    // "Search" is both a nav link and the submit button; the button must win.
+    const clicked = await amivera.clickByName(id, 'Search');
+    assert.equal(clicked.success, true);
+    assert.equal(clicked.clicked.role, 'button');
+    const extracted = await amivera.extractText(id);
+    assert.match(extracted.text, /1 result\(s\) found/);
+    assert.match(extracted.text, /Aurora Desk Lamp/);
+    await amivera.closeSession(id);
+  } finally {
+    bench.server.close();
+  }
+});
+
+test('benchmark site: disabled elements and headings are refused fast, modal + pagination work', async () => {
+  const bench = await startBenchSite();
+  try {
+    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+    const id = session.sessionId;
+    await amivera.navigate(id, `${bench.url}modal`);
+    const started = Date.now();
+    const disabled = await amivera.clickByName(id, 'Notify me (sold out)');
+    assert.equal(disabled.success, false);
+    assert.equal(disabled.status, 'disabled');
+    assert.ok(Date.now() - started < 3000, 'disabled click must not burn a long timeout');
+    const heading = await amivera.clickByName(id, 'Aurora Desk Lamp');
+    assert.equal(heading.success, false);
+    assert.equal(heading.status, 'not_found');
+    assert.equal((await amivera.clickByName(id, 'Open details')).success, true);
+    const map = await amivera.getPageMap(id);
+    assert.ok(map.elements.some((e) => e.name === 'Close dialog'));
+    assert.equal((await amivera.clickByName(id, 'Close dialog')).success, true);
+
+    await amivera.navigate(id, `${bench.url}catalog?page=1`);
+    assert.equal((await amivera.clickByName(id, 'Next page')).success, true);
+    assert.equal((await amivera.clickByName(id, 'Next page')).success, true);
+    const extracted = await amivera.extractText(id);
+    assert.match(extracted.text, /Item C2 — Backpack/);
+    await amivera.closeSession(id);
+  } finally {
+    bench.server.close();
+  }
+});
+
+test('benchmark site: multi-step signup with select, checkbox, and password privacy', async () => {
+  const bench = await startBenchSite();
+  try {
+    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+    const id = session.sessionId;
+    await amivera.navigate(id, `${bench.url}signup`);
+    assert.equal((await amivera.fillForm(id, { 'Full name': 'Nova Friend', 'Email address': 'nova@example.org' })).success, true);
+    assert.equal((await amivera.clickByName(id, 'Continue to step 2')).success, true);
+    const step2 = await amivera.fillForm(id, {
+      Password: 'correct-horse-battery',
+      Country: 'BD',
+      'I agree to the terms and privacy policy': true,
+    });
+    assert.equal(step2.success, true);
+    const map = await amivera.getPageMap(id);
+    const password = map.elements.find((e) => e.name === 'Password');
+    assert.equal(password.value, undefined, 'password values must never appear in the page map');
+    assert.equal((await amivera.clickByName(id, 'Create account')).success, true);
+    const extracted = await amivera.extractText(id);
+    assert.match(extracted.text, /Welcome, Nova Friend! Your account is ready\./);
+    await amivera.closeSession(id);
+  } finally {
+    bench.server.close();
+  }
+});
+
+test('page map: big pages truncate by priority and flag consent banners', async () => {
+  const session = await amivera.openSession({ maxActions: 10 });
+  const id = session.sessionId;
+  const links = Array.from({ length: 300 }, (_, i) => `<a href="/p${i}">Link ${i}</a>`).join('');
+  await amivera.sessions.get(id).page.setContent(
+    `<h1>Big page</h1>${links}<button>Important action</button>` +
+      `<div class="cookie-consent-banner"><button>Accept cookies</button></div>`,
+  );
+  const map = await amivera.getPageMap(id);
+  assert.equal(map.truncated, true);
+  assert.ok(map.totalFound > 300, `totalFound=${map.totalFound}`);
+  assert.equal(map.elements.length, 200);
+  assert.ok(map.elements.some((e) => e.name === 'Important action'), 'buttons survive truncation');
+  const accept = map.elements.find((e) => e.name === 'Accept cookies');
+  assert.equal(accept?.consentBanner, true, 'consent controls are flagged, never auto-clicked');
+  await amivera.closeSession(id);
+});
