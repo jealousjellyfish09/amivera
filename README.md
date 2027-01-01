@@ -2,6 +2,15 @@
 
 **The true friend for every AI.**
 
+[![npm](https://img.shields.io/npm/v/amivera?color=0d9488&label=npm)](https://www.npmjs.com/package/amivera)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.jealousjellyfish09%2Famivera-0f766e)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
+[![GitHub release](https://img.shields.io/github/v/release/jealousjellyfish09/amivera?color=f59e0b)](https://github.com/jealousjellyfish09/amivera/releases/latest)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+**Published:** [npm package `amivera`](https://www.npmjs.com/package/amivera) ·
+[MCP Registry listing](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera) ·
+[GitHub releases](https://github.com/jealousjellyfish09/amivera/releases)
+
 > **Status: early — Phase 1, in development. Expect changes.**
 
 Amivera is a private, local-first browser runtime made for AI agents — not a
@@ -38,6 +47,21 @@ receipt for every action. No account. No telemetry.
   `approved: true`.
 - **Snapshot / rollback** of session storage and URL, and a **screenshot
   fallback** for pages a map cannot describe.
+
+## Install
+
+Node.js 18 or newer. Install from [npm](https://www.npmjs.com/package/amivera)
+(listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
+as `io.github.jealousjellyfish09/amivera`):
+
+```bash
+npx -y playwright install firefox   # one-time browser download
+npx -y amivera                      # MCP stdio server
+```
+
+Or point any MCP client at `npx -y amivera` — full config under
+[Connect an AI over MCP](#connect-an-ai-over-mcp) below. Prefer source?
+Clone instructions follow.
 
 ## Quick start
 
@@ -84,10 +108,11 @@ ambiguous there). Method, per-page numbers, and limits:
 
 ## Connect an AI over MCP
 
-### Install from npm (once published)
+### Install from npm
 
-Amivera is packaged for npm and the MCP Registry
-(`io.github.jealousjellyfish09/amivera`). One-time browser download
+Amivera is published on [npm](https://www.npmjs.com/package/amivera)
+and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
+as `io.github.jealousjellyfish09/amivera` (v0.4.1). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -163,6 +188,8 @@ test/
   amivera.test.js       Automated tests (node:test), no external network needed
 landing/
   index.html            Project landing page, single file, no trackers
+docs/
+  index.html            Same page, served by GitHub Pages
 ```
 
 Only dependency: Playwright (drives Firefox/Chromium). Everything else is

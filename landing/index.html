@@ -189,6 +189,8 @@ section{padding:74px 0}
   background:rgba(255,255,255,.14);border:1.5px dashed rgba(255,255,255,.55);color:#fff;
 }
 .waitlist small{display:block;margin-top:16px;color:#a9ddd2}
+.waitlist .btn{margin:4px}
+.waitlist .btn-ghost{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.5)}
 
 footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);font-size:.92rem}
 .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
@@ -221,7 +223,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <a href="#features">Features</a>
       <a href="#developers">For developers</a>
       <a href="#roadmap">Roadmap</a>
-      <span class="pill">Phase 1 · in development</span>
+      <a class="pill" href="https://github.com/jealousjellyfish09/amivera">v0.4.1 · public on GitHub, npm &amp; MCP Registry</a>
     </div>
   </div>
 </nav>
@@ -234,7 +236,8 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <p class="lede">A private, local-first browser runtime for AI agents. Your agent sees pages as clean maps with stable names, acts by name instead of guessing pixels, and gets a receipt for every step.</p>
       <p class="name-note"><b>Ami</b> means friend. <b>Vera</b> means true. Amivera is the AI's own room and key on the web — for every AI, everywhere, with no lock-in to one company.</p>
       <div class="cta-row">
-        <a class="btn" href="#developers">See how it works</a>
+        <a class="btn" href="https://www.npmjs.com/package/amivera">Install from npm</a>
+        <a class="btn btn-ghost" href="https://github.com/jealousjellyfish09/amivera">Star on GitHub</a>
         <a class="btn btn-ghost" href="#proof">Read the benchmark</a>
       </div>
       <p class="trust-line">
@@ -292,7 +295,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <div class="stat reveal"><div class="num">71.8<em>%</em></div><p>Fewer tokens than raw HTML on those real sites over HTTPS (16,173 vs 57,259, verified on Windows 2027-01-01). Average task: about 2.1 seconds, network included.</p></div>
     </div>
     <div class="honest reveal">
-      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. A competitor comparison is the next validation step.
+      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. Against Playwright's ARIA snapshot, page maps were 8.5% fewer tokens overall but cheaper on only 4 of 10 pages — the edge is stable clickable ids plus receipts.
     </div>
   </div>
 </section>
@@ -368,14 +371,14 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
     </div>
     <div class="code-grid">
       <div class="code-card reveal">
-        <h3>Run it locally</h3>
-        <p>Node.js 18 or newer. The demo drives a local site, then the benchmark proves the numbers on this page.</p>
-<pre>npm install
-npx playwright install firefox chromium
+        <h3>Install from npm</h3>
+        <p>Published as <a href="https://www.npmjs.com/package/amivera">amivera on npm</a> and listed in the <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a>. Node.js 18 or newer; one-time browser download, never auto-downloaded.</p>
+<pre>npx -y playwright install firefox
+npx -y amivera      <span class="c"># MCP stdio server</span>
 
-npm run demo        <span class="c"># a full agent task</span>
-npm run benchmark   <span class="c"># 9 tasks, token report</span>
-npm test            <span class="c"># automated tests</span></pre>
+<span class="c"># or from a clone:</span>
+git clone https://github.com/jealousjellyfish09/amivera.git
+npm install &amp;&amp; npm run demo</pre>
       </div>
       <div class="code-card reveal">
         <h3>Connect any MCP client</h3>
@@ -383,8 +386,8 @@ npm test            <span class="c"># automated tests</span></pre>
 <pre>{
   <span class="k">"mcpServers"</span>: {
     <span class="k">"amivera"</span>: {
-      <span class="k">"command"</span>: <span class="s">"node"</span>,
-      <span class="k">"args"</span>: [<span class="s">"/path/to/amivera/src/mcp-server.js"</span>],
+      <span class="k">"command"</span>: <span class="s">"npx"</span>,
+      <span class="k">"args"</span>: [<span class="s">"-y"</span>, <span class="s">"amivera"</span>],
       <span class="k">"env"</span>: { <span class="k">"AMIVERA_ENGINE"</span>: <span class="s">"firefox"</span> }
     }
   }
@@ -423,10 +426,11 @@ npm test            <span class="c"># automated tests</span></pre>
 <section>
   <div class="wrap">
     <div class="waitlist reveal">
-      <h2>Be there when the door opens.</h2>
-      <p>Amivera is in private development while we validate it with agent developers. A public release and waitlist are coming — we'd rather open the door when it's truly ready.</p>
-      <span class="soon" role="note">Waitlist coming soon</span>
-      <small>No email collection yet — this page has no trackers and sends nothing anywhere. Privacy is the product.</small>
+      <h2>The door is open. Come in, friend.</h2>
+      <p>Amivera v0.4.1 is public: install it from npm, find it in the MCP Registry, or read every line on GitHub. Try the demo, break it honestly, and tell us what your agent needs.</p>
+      <a class="btn" href="https://github.com/jealousjellyfish09/amivera">Star Amivera on GitHub</a>
+      <a class="btn btn-ghost" href="https://www.npmjs.com/package/amivera">Try it from npm</a>
+      <small>No trackers on this page, no email collection. Privacy is the product.</small>
     </div>
   </div>
 </section>
@@ -435,7 +439,7 @@ npm test            <span class="c"># automated tests</span></pre>
 <footer>
   <div class="wrap foot">
     <p><strong>Amivera</strong> — Ami, friend. Vera, true. The true friend for every AI.</p>
-    <p>Phase 1 in development · Benchmarks are dated snapshots · Built local-first, with respect.</p>
+    <p>v0.4.1 public · <a href="https://github.com/jealousjellyfish09/amivera">GitHub</a> · <a href="https://www.npmjs.com/package/amivera">npm</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a> · Benchmarks are dated snapshots</p>
   </div>
 </footer>
 
