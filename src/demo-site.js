@@ -45,6 +45,12 @@ const PAGE = `<!doctype html>
   <div id="greeting" role="status"></div>
   <div id="confirmation" role="status"></div>
   <p><a href="/about">About Amivera</a></p>
+  <p><a href="https://example.com/">External example site</a></p>
+  <p><a href="https://example.com/" target="_blank" rel="noopener">External popup site</a></p>
+  <p><a href="/redirect-outside">Redirect outside</a></p>
+  <form action="https://example.com/submit" method="get">
+    <button type="submit">Send outside</button>
+  </form>
 </main>
 <script>
   const saved = localStorage.getItem('amivera-demo-visitor');
@@ -76,6 +82,11 @@ local-first, with no telemetry and no account.</p>
 export function startDemoSite(port = 0) {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
+      if (req.url.startsWith('/redirect-outside')) {
+        res.writeHead(302, { location: 'https://example.com/' });
+        res.end();
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(req.url.startsWith('/about') ? ABOUT : PAGE);
     });

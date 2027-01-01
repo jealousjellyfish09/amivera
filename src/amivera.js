@@ -11,7 +11,8 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, firefox } from 'playwright';
 import { estimateTokens, extractPageMapInPage } from './page-map.js';
-import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, saveConfig } from './config.js';
+import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
+import { consumeApproval, createPendingApproval } from './approval.js';
 
 const ENGINES = { firefox, chromium };
 
@@ -66,6 +67,11 @@ export class Amivera {
     this.fallbackReason = null;
     this.sessions = new Map();
     this.receipts = [];
+    // Strict approval: human must run `amivera --approve <id>`.
+    // Param > AMIVERA_STRICT_APPROVAL env > saved config > off.
+    const strict = resolveStrictApproval({ param: options.strictApproval });
+    this.strictApproval = strict.strict;
+    this.strictApprovalSource = strict.source;
   }
 
   getEngine() {
@@ -79,6 +85,8 @@ export class Amivera {
       envEngine: normalizeEngine(process.env.AMIVERA_ENGINE),
       configPath: config.configPath,
       available: ENGINE_CHOICES,
+      strictApproval: this.strictApproval,
+      strictApprovalSource: this.strictApprovalSource,
       note: 'Applies to new sessions. open_session can override per session with engine:"firefox"|"chromium".',
     };
   }
@@ -211,10 +219,16 @@ export class Amivera {
       return { success: false, status: 'budget_exceeded', error: receipt.error, receipt };
     }
     if (countBudget) session.actionsUsed += 1;
+    session.blockedNavigations = [];
 
     try {
-      const result = await fn();
+      let result = await fn();
       await session.page.waitForLoadState('domcontentloaded', { timeout: 3000 }).catch(() => {});
+      // Give redirect chains, form submits, and popups a moment to fire
+      // so the allowlist check below sees them.
+      await session.page.waitForTimeout(120).catch(() => {});
+      await this.#settlePopups(session);
+      result = await this.#enforceAllowlist(session, before, result);
       const after = await this.#pageState(session);
       const afterMap = await this.#map(session).catch(() => null);
       const receipt = this.#record({
@@ -227,6 +241,22 @@ export class Amivera {
       });
       return { ...result, success: receipt.success, status: receipt.status, receipt };
     } catch (err) {
+      // A blocked navigation can surface as a goto/click error (e.g.
+      // ERR_BLOCKED_BY_CLIENT on a redirect). That is the allowlist
+      // working, not an action error: report blocked_domain.
+      await this.#settlePopups(session).catch(() => {});
+      const blocked = await this.#enforceAllowlist(session, before, null).catch(() => null);
+      if (blocked?.status === 'blocked_domain') {
+        const after = await this.#pageState(session).catch(() => before);
+        const afterMap = await this.#map(session).catch(() => null);
+        const receipt = this.#record({
+          id: randomUUID(), sessionId: session.id, action, at: new Date().toISOString(),
+          success: false, status: 'blocked_domain', error: blocked.error,
+          before, after, diff: diffMaps(beforeMap, afterMap),
+          durationMs: Date.now() - started,
+        });
+        return { ...blocked, success: false, status: 'blocked_domain', receipt };
+      }
       const after = await this.#pageState(session).catch(() => before);
       const receipt = this.#record({
         id: randomUUID(), sessionId: session.id, action, at: new Date().toISOString(),
@@ -237,14 +267,170 @@ export class Amivera {
     }
   }
 
+  /**
+   * Allowlist guard, installed on every session context.
+   *
+   * Route interception aborts main-frame navigations to domains outside
+   * the allowlist before they load — this covers link clicks, form
+   * submits, JavaScript redirects, HTTP redirect chains, and popups,
+   * not just navigate(). Subresources (images, scripts, iframes) are
+   * not navigation and are left alone. Service workers are blocked in
+   * allowlisted sessions so they cannot bypass interception.
+   */
+  async #installGuards(session) {
+    const { context } = session;
+    context.on('page', (popup) => {
+      if (popup === session.page) return;
+      session.pendingPopups.push(popup);
+      // Popup initial navigation may not pass through route interception;
+      // its opening URL is visible here, so record a disallowed target.
+      const recordIfDisallowed = (url) => {
+        const hostname = hostnameOf(url);
+        if (/^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains)
+            && !session.blockedNavigations.some((b) => b.url === url)) {
+          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString(), popup: true });
+        }
+      };
+      recordIfDisallowed(popup.url());
+      popup.on('framenavigated', (frame) => { if (!frame.parentFrame()) recordIfDisallowed(frame.url()); });
+      popup.on('requestfailed', (request) => recordIfDisallowed(request.url()));
+    });
+    if (!session.allowedDomains.length) return;
+    // Belt and braces: some navigation requests (server redirects under
+    // page.goto, popup initial loads) can slip past route interception
+    // in some engines. Observing requests catches those so the action
+    // is still reported blocked_domain and the page is restored.
+    context.on('request', (request) => {
+      try {
+        if (!request.isNavigationRequest() || request.frame().parentFrame()) return;
+        const url = request.url();
+        const hostname = hostnameOf(url);
+        if (/^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains)
+            && !session.blockedNavigations.some((b) => b.url === url)) {
+          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString() });
+        }
+      } catch { /* frame may be gone */ }
+    });
+    await context.route('**/*', async (route) => {
+      const request = route.request();
+      try {
+        if (request.isNavigationRequest() && !request.frame().parentFrame()) {
+          const url = request.url();
+          const hostname = hostnameOf(url);
+          if (/^https?:$/i.test(new URL(url).protocol) && hostname && !domainAllowed(hostname, session.allowedDomains)) {
+            session.blockedNavigations.push({ url, hostname, at: new Date().toISOString() });
+            await route.abort('blockedbyclient').catch(() => {});
+            return;
+          }
+        }
+      } catch {
+        /* malformed URL etc.: fall through to continue */
+      }
+      await route.continue().catch(() => {});
+    });
+  }
+
+  /** Close disallowed popups; adopt an allowed popup as the session page. */
+  async #settlePopups(session) {
+    const popups = session.pendingPopups.splice(0);
+    for (const popup of popups) {
+      await popup.waitForLoadState('domcontentloaded', { timeout: 2000 }).catch(() => {});
+      const url = popup.url();
+      const hostname = hostnameOf(url);
+      const disallowed = /^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains);
+      if (disallowed) {
+        if (!session.blockedNavigations.some((b) => b.url === url)) {
+          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString(), popup: true });
+        }
+        await popup.close().catch(() => {});
+      } else if (url && url !== 'about:blank') {
+        // Allowed popup (e.g. target=_blank to an allowed domain):
+        // follow it, so the session page is where the click went.
+        const old = session.page;
+        session.page = popup;
+        await old.close().catch(() => {});
+      } else {
+        await popup.close().catch(() => {});
+      }
+    }
+  }
+
+  /**
+   * Post-action allowlist check. If a navigation was blocked, or the
+   * page somehow landed outside the allowlist, restore the previous
+   * URL and turn the result into a blocked_domain failure — never a
+   * silent ok on a disallowed domain.
+   */
+  async #enforceAllowlist(session, before, result) {
+    if (!session.allowedDomains.length) return result;
+    const currentUrl = session.page.url();
+    const hostname = hostnameOf(currentUrl);
+    const landedOutside = /^https?:/i.test(currentUrl) && hostname && !domainAllowed(hostname, session.allowedDomains);
+    const blocked = session.blockedNavigations[0];
+    if (!blocked && !landedOutside) return result;
+    const blockedUrl = blocked?.url || currentUrl;
+    const blockedHost = blocked?.hostname || hostname;
+    const title = await session.page.title().catch(() => '');
+    if (landedOutside || currentUrl !== before?.url || !title) {
+      const restore = before?.url && before.url !== 'about:blank' ? before.url : 'about:blank';
+      await session.page.goto(restore, { waitUntil: 'domcontentloaded', timeout: 10000 }).catch(() => {});
+    }
+    return {
+      ...(result || {}),
+      success: false,
+      status: 'blocked_domain',
+      error: `Navigation to ${blockedHost} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}). Stayed on ${before?.url || 'the previous page'}.`,
+      blockedUrl,
+      blockedDomain: blockedHost,
+    };
+  }
+
+  /**
+   * Approval check for irreversible actions.
+   * Default mode: approved:true is accepted — that is only a real human
+   * check when the AI client prompts for tool permission.
+   * Strict mode: approved:true is ignored; a human must run
+   * `npx amivera --approve <id>` and the retry passes approval_id.
+   */
+  #checkApproval(session, action, targetName, options = {}) {
+    const approvalId = options.approvalId || options.approval_id || options.approvalToken || options.approval_token;
+    if (!this.strictApproval) {
+      if (options.approved) return { ok: true };
+      return {
+        ok: false,
+        status: 'approval_required',
+        error: `"${targetName}" looks irreversible. A human must approve: call again with approved=true only after human approval (keep your AI client's tool-permission prompts on — in default mode Amivera cannot tell who set approved=true; enable strict approval for a real human check: AMIVERA_STRICT_APPROVAL=1).`,
+      };
+    }
+    if (approvalId) {
+      const consumed = consumeApproval(approvalId, { action, target: targetName });
+      if (consumed.ok) return { ok: true, approvalId };
+    }
+    const pending = createPendingApproval({
+      action, target: targetName, url: session.page.url(), sessionId: session.id,
+    });
+    return {
+      ok: false,
+      status: 'approval_required',
+      strictApproval: true,
+      approvalId: pending.id,
+      approvalExpiresAt: pending.expiresAt,
+      error: `"${targetName}" looks irreversible and strict approval is on: approved=true from the AI is not enough. A human must run: npx amivera --approve ${pending.id} — then retry with approval_id="${pending.id}" (one-time, expires in 10 minutes).`,
+    };
+  }
+
   async openSession(options = {}) {
     // Per-session engine param beats env/config/default for this session.
     const resolved = options.engine
       ? resolveEngine({ param: options.engine })
       : { engine: this.requestedEngine, source: this.engineSource };
     const { browser, engine, fallbackReason } = await this.launch(resolved.engine);
+    const allowedDomains = options.allowedDomains || options.allowed_domains || [];
     const context = await browser.newContext({
       userAgent: undefined, // honest default UA; Amivera does not disguise the agent
+      // Service workers could bypass route interception; block them in
+      // allowlisted sessions so the domain guard cannot be evaded.
+      ...(allowedDomains.length ? { serviceWorkers: 'block' } : {}),
     });
     const page = await context.newPage();
     const session = {
@@ -255,16 +441,20 @@ export class Amivera {
       engine,
       requestedEngine: resolved.engine,
       engineSource: resolved.source,
-      allowedDomains: options.allowedDomains || options.allowed_domains || [],
+      allowedDomains,
       maxActions: options.maxActions ?? options.max_actions ?? 100,
       actionsUsed: 0,
+      blockedNavigations: [],
+      pendingPopups: [],
       snapshots: new Map(),
       createdAt: new Date().toISOString(),
     };
+    await this.#installGuards(session);
     this.sessions.set(session.id, session);
     return {
       success: true,
       sessionId: session.id,
+      strictApproval: this.strictApproval,
       engine,
       engineLabel: ENGINE_CHOICES.find((c) => c.id === engine)?.label,
       requestedEngine: resolved.engine,
@@ -349,13 +539,24 @@ export class Amivera {
           target,
         };
       }
-      if (IRREVERSIBLE.test(target.name) && !options.approved) {
-        return {
-          success: false,
-          status: 'approval_required',
-          error: `"${target.name}" looks irreversible. A human must approve: call again with approved=true.`,
-          target,
-        };
+      // Link target known from the page map: refuse disallowed domains
+      // before clicking (covers target=_blank popups, whose initial
+      // navigation can evade route interception in some engines).
+      if (target.href && session.allowedDomains.length) {
+        const hrefUrl = new URL(target.href, session.page.url());
+        const host = hrefUrl.hostname.toLowerCase();
+        if (/^https?:$/i.test(hrefUrl.protocol) && host && !domainAllowed(host, session.allowedDomains)) {
+          session.blockedNavigations.push({ url: hrefUrl.href, hostname: host, at: new Date().toISOString() });
+          return {
+            success: false, status: 'blocked_domain',
+            error: `Navigation to ${host} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
+            blockedUrl: hrefUrl.href, blockedDomain: host, target,
+          };
+        }
+      }
+      if (IRREVERSIBLE.test(target.name)) {
+        const approval = this.#checkApproval(session, 'click_by_name', target.name, options);
+        if (!approval.ok) return { ...approval, success: false, target };
       }
       await session.page.locator(`[data-amivera-id="${target.id}"]`).first().click({ timeout: 10000 });
       await session.page.waitForTimeout(150);
@@ -368,8 +569,13 @@ export class Amivera {
     return this.#act(session, 'fill_form', async () => {
       const filled = [];
       const missing = [];
+      const irreversibleFields = Object.keys(fields || {}).filter((f) => IRREVERSIBLE.test(f));
+      let approval = { ok: true };
+      if (irreversibleFields.length) {
+        approval = this.#checkApproval(session, 'fill_form', irreversibleFields.join(', '), options);
+      }
       for (const [fieldName, value] of Object.entries(fields || {})) {
-        if (IRREVERSIBLE.test(fieldName) && !options.approved) {
+        if (IRREVERSIBLE.test(fieldName) && !approval.ok) {
           missing.push({ field: fieldName, reason: 'approval_required' });
           continue;
         }
@@ -406,6 +612,10 @@ export class Amivera {
       return {
         success: missing.length === 0,
         status: missing.some((m) => m.reason === 'approval_required') ? 'approval_required' : missing.length ? 'partial' : 'ok',
+        ...(approval.ok ? {} : {
+          error: approval.error,
+          ...(approval.approvalId ? { approvalId: approval.approvalId, approvalExpiresAt: approval.approvalExpiresAt, strictApproval: true } : {}),
+        }),
         filled,
         missing,
       };
@@ -474,11 +684,26 @@ export class Amivera {
     const snapshot = session.snapshots.get(snapshotId);
     if (!snapshot) return { success: false, status: 'not_found', error: `Unknown snapshot ${snapshotId}` };
     return this.#act(session, 'rollback_session', async () => {
+      if (snapshot.url && snapshot.url !== 'about:blank') {
+        const host = hostnameOf(snapshot.url);
+        if (host && !domainAllowed(host, session.allowedDomains)) {
+          return {
+            success: false, status: 'blocked_domain',
+            error: `Snapshot URL domain ${host} is outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
+            blockedUrl: snapshot.url, blockedDomain: host,
+          };
+        }
+      }
       const oldContext = session.context;
-      const context = await session.browser.newContext({ storageState: snapshot.storageState });
+      const context = await session.browser.newContext({
+        storageState: snapshot.storageState,
+        ...(session.allowedDomains.length ? { serviceWorkers: 'block' } : {}),
+      });
       const page = await context.newPage();
       session.context = context;
       session.page = page;
+      session.pendingPopups = [];
+      await this.#installGuards(session);
       await oldContext.close().catch(() => {});
       if (snapshot.url && snapshot.url !== 'about:blank') {
         await page.goto(snapshot.url, { waitUntil: 'domcontentloaded', timeout: 30000 });

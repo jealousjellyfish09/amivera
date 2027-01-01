@@ -1,6 +1,6 @@
 {
   "name": "amivera",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Private, local-first browser runtime for AI agents: page maps, named actions, receipts.",
   "mcpName": "io.github.jealousjellyfish09/amivera",
   "author": "Onik",
@@ -33,7 +33,7 @@
     "playwright": "^1.49.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "keywords": [
     "ai-agents",

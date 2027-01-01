@@ -40,7 +40,11 @@ export function loadConfig(env = process.env) {
   try {
     const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const engine = normalizeEngine(parsed.engine);
-    return { ...(engine ? { engine } : {}), configPath, exists: true };
+    return {
+      ...(engine ? { engine } : {}),
+      ...(parsed.strictApproval === true ? { strictApproval: true } : {}),
+      configPath, exists: true,
+    };
   } catch {
     return { configPath, exists: false };
   }
@@ -49,7 +53,12 @@ export function loadConfig(env = process.env) {
 export function saveConfig(patch, env = process.env) {
   const configPath = getConfigPath(env);
   const current = loadConfig(env);
-  const next = { ...(current.engine ? { engine: current.engine } : {}), ...patch };
+  const next = {
+    ...(current.engine ? { engine: current.engine } : {}),
+    ...(current.strictApproval ? { strictApproval: true } : {}),
+    ...patch,
+  };
+  if (next.strictApproval !== true) delete next.strictApproval;
   if (next.engine) next.engine = normalizeEngine(next.engine);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
@@ -69,4 +78,20 @@ export function resolveEngine({ param, env = process.env, config } = {}) {
   const fromConfig = normalizeEngine(cfg.engine);
   if (fromConfig) return { engine: fromConfig, source: 'config' };
   return { engine: 'firefox', source: 'default' };
+}
+
+/**
+ * Strict approval: irreversible actions need a human to run
+ * `amivera --approve <id>`; approved:true from the AI is not enough.
+ * Enabled by AMIVERA_STRICT_APPROVAL=1/true or "strictApproval": true
+ * in the saved config. Explicit param wins over both.
+ */
+export function resolveStrictApproval({ param, env = process.env, config } = {}) {
+  if (param !== undefined && param !== null) return { strict: Boolean(param), source: 'param' };
+  const fromEnv = String(env.AMIVERA_STRICT_APPROVAL || '').trim().toLowerCase();
+  if (fromEnv === '1' || fromEnv === 'true' || fromEnv === 'yes') return { strict: true, source: 'env' };
+  if (fromEnv === '0' || fromEnv === 'false' || fromEnv === 'no') return { strict: false, source: 'env' };
+  const cfg = config ?? loadConfig(env);
+  if (cfg.strictApproval === true) return { strict: true, source: 'config' };
+  return { strict: false, source: 'default' };
 }

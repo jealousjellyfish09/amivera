@@ -41,17 +41,26 @@ receipt for every action. No account. No telemetry.
   provenance (source URL, time, engine). Structured data (JSON-LD, meta) is
   extracted first. Page content is data, never instructions — this is the
   prompt-injection defense.
-- **Scoped sessions**: optional domain allowlist, action budget cap,
-  isolated cookies/storage per session, deleted on close.
+- **Scoped sessions**: optional domain allowlist enforced on **every**
+  navigation — `navigate`, link clicks, form submits, redirect chains,
+  and popups. A navigation outside the allowlist is aborted and reported
+  as `blocked_domain`; the session stays on the allowed page. Plus an
+  action budget cap and isolated cookies/storage per session, deleted
+  on close.
 - **Approval gate**: irreversible-looking actions (place order, pay, delete,
-  checkout…) return `approval_required` unless the caller passes
-  `approved: true`.
+  checkout…) return `approval_required`. In default mode the caller
+  retries with `approved: true` — that is only a real human check if
+  your AI client prompts for tool permission. **Strict mode**
+  (`AMIVERA_STRICT_APPROVAL=1` or `npx amivera --strict-approval`) makes
+  `approved: true` from the AI insufficient: a human must run
+  `npx amivera --approve <id>`, and the AI retries once with
+  `approval_id`.
 - **Snapshot / rollback** of session storage and URL, and a **screenshot
   fallback** for pages a map cannot describe.
 
 ## Install
 
-Node.js 18 or newer. Install from [npm](https://www.npmjs.com/package/amivera)
+Node.js 20 or newer. Install from [npm](https://www.npmjs.com/package/amivera)
 (listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
 as `io.github.jealousjellyfish09/amivera`):
 
@@ -66,7 +75,7 @@ Clone instructions follow.
 
 ## Quick start
 
-You need **Node.js 18 or newer**.
+You need **Node.js 20 or newer**.
 
 ```bash
 git clone https://github.com/jealousjellyfish09/amivera.git
@@ -130,7 +139,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.5.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.5.1). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -180,7 +189,7 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`). |
 | `navigate` | Go to a URL. Returns a receipt with diff. |
 | `get_page_map` | Structured elements with stable ids/names + token estimate. |
-| `click_by_name` | Click by accessible name. Approval gate for irreversible actions. |
+| `click_by_name` | Click by accessible name. Approval gate for irreversible actions (`approved`, or `approval_id` in strict mode). Blocked outside `allowed_domains`. |
 | `fill_form` | Fill fields by name/label/placeholder. |
 | `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. |
 | `screenshot` | PNG fallback. |
@@ -198,8 +207,9 @@ src/
   amivera.js            Core runtime: engines, sessions, budgets, approval gate, receipts
   page-map.js           In-page extraction of stable, named elements
   mcp-server.js         MCP stdio server (JSON-RPC), no framework
-  config.js             Saved engine choice (~/.amivera/config.json) + resolution
-  cli.js                --choose-engine / --engine / --show-config flags
+  config.js             Saved engine + strict-approval choice (~/.amivera/config.json)
+  approval.js           Strict approval: pending requests, human --approve, one-time use
+  cli.js                --choose-engine / --engine / --show-config / --approve flags
   demo-site.js / demo.js        Local demo site + full agent task demo
   bench-site.js         Local benchmark site (shop, search, signup, article,
                         table, modal, pagination, checkout)
@@ -223,8 +233,16 @@ plain Node.js.
   bookmarks — by design.
 - Websites may still block automated browsing. Amivera uses an honest
   default user-agent and does not disguise the agent.
-- The approval gate is keyword-based: a guardrail, not a guarantee. Keep a
-  human in the loop for money, deletion, and sending.
+- The approval gate is keyword-based: a guardrail, not a guarantee. In
+  default mode `approved: true` can be set by the AI itself, so keep your
+  client's tool-permission prompts on — or enable strict approval
+  (`AMIVERA_STRICT_APPROVAL=1`), where a human approves each irreversible
+  action from the terminal (`npx amivera --approve <id>`, one-time,
+  10-minute expiry). Keep Amivera away from payments and important
+  accounts either way.
+- The domain allowlist blocks main-frame navigations outside the list
+  (clicks, submits, redirects, popups). Subresources and iframes from
+  other domains can still load, as on the real web.
 - Page maps cover headings and interactive elements (max 200 shown; larger
   pages report `totalFound`/`truncated` and keep headings, fields, and
   buttons first). Complex apps may need the screenshot fallback.
