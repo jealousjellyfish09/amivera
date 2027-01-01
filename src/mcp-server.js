@@ -134,7 +134,7 @@ rl.on('line', async (line) => {
         result: {
           protocolVersion: msg.params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'amivera', version: '0.1.0' },
+          serverInfo: { name: 'amivera', version: '0.4.1' },
         },
       });
     } else if (msg.method === 'ping') {
