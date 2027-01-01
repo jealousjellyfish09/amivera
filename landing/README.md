@@ -2,7 +2,7 @@
 
 The project landing page: one self-contained file, no external assets,
 fonts, or trackers — privacy is the product. Nothing here collects
-emails or sends data anywhere. Amivera v0.6.0 is public on GitHub, npm,
+emails or sends data anywhere. Amivera v0.7.0 is public on GitHub, npm,
 and the MCP Registry; the closing section links there. A copy lives at
 `../docs/index.html` for GitHub Pages (serve from `/docs`).
 
