@@ -1,8 +1,10 @@
 /**
  * Amivera persistent config: ~/.amivera/config.json
  *
- * The one choice stored today is the browser engine, so people who
- * prefer the Chrome engine can pick it once and Amivera remembers.
+ * Stored choices: browser engine, strict approval, allow-private.
+ * Config is re-read from disk on every session/action resolution
+ * (hot-reload): editing this file mid-process applies to the next
+ * session/action, no MCP server restart needed.
  * AMIVERA_CONFIG_PATH overrides the location (used by tests).
  */
 import fs from 'node:fs';
@@ -42,7 +44,8 @@ export function loadConfig(env = process.env) {
     const engine = normalizeEngine(parsed.engine);
     return {
       ...(engine ? { engine } : {}),
-      ...(parsed.strictApproval === true ? { strictApproval: true } : {}),
+      ...(typeof parsed.strictApproval === 'boolean' ? { strictApproval: parsed.strictApproval } : {}),
+      ...(typeof parsed.allowPrivate === 'boolean' ? { allowPrivate: parsed.allowPrivate } : {}),
       configPath, exists: true,
     };
   } catch {
@@ -55,10 +58,12 @@ export function saveConfig(patch, env = process.env) {
   const current = loadConfig(env);
   const next = {
     ...(current.engine ? { engine: current.engine } : {}),
-    ...(current.strictApproval ? { strictApproval: true } : {}),
+    ...(typeof current.strictApproval === 'boolean' ? { strictApproval: current.strictApproval } : {}),
+    ...(typeof current.allowPrivate === 'boolean' ? { allowPrivate: current.allowPrivate } : {}),
     ...patch,
   };
-  if (next.strictApproval !== true) delete next.strictApproval;
+  if (typeof next.strictApproval !== 'boolean') delete next.strictApproval;
+  if (typeof next.allowPrivate !== 'boolean') delete next.allowPrivate;
   if (next.engine) next.engine = normalizeEngine(next.engine);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
@@ -81,10 +86,11 @@ export function resolveEngine({ param, env = process.env, config } = {}) {
 }
 
 /**
- * Strict approval: irreversible actions need a human to run
- * `amivera --approve <id>`; approved:true from the AI is not enough.
- * Enabled by AMIVERA_STRICT_APPROVAL=1/true or "strictApproval": true
- * in the saved config. Explicit param wins over both.
+ * Strict approval is ON by default (v0.8.0): irreversible actions need
+ * a human to run `amivera --approve <id>`; approved:true from the AI
+ * is not enough. Opt out explicitly: param false,
+ * AMIVERA_STRICT_APPROVAL=0, "strictApproval": false in config, or
+ * `amivera --no-strict-approval`. Re-read from disk every call.
  */
 export function resolveStrictApproval({ param, env = process.env, config } = {}) {
   if (param !== undefined && param !== null) return { strict: Boolean(param), source: 'param' };
@@ -92,6 +98,23 @@ export function resolveStrictApproval({ param, env = process.env, config } = {})
   if (fromEnv === '1' || fromEnv === 'true' || fromEnv === 'yes') return { strict: true, source: 'env' };
   if (fromEnv === '0' || fromEnv === 'false' || fromEnv === 'no') return { strict: false, source: 'env' };
   const cfg = config ?? loadConfig(env);
-  if (cfg.strictApproval === true) return { strict: true, source: 'config' };
-  return { strict: false, source: 'default' };
+  if (typeof cfg.strictApproval === 'boolean') return { strict: cfg.strictApproval, source: 'config' };
+  return { strict: true, source: 'default' };
+}
+
+/**
+ * Private/local network access (SSRF guard) is OFF by default:
+ * localhost, private/loopback/link-local IPs, *.local and cloud
+ * metadata endpoints are blocked. Opt in explicitly: param true,
+ * AMIVERA_ALLOW_PRIVATE=1, "allowPrivate": true in config, or by
+ * naming the exact host in a session's allowed_domains.
+ */
+export function resolveAllowPrivate({ param, env = process.env, config } = {}) {
+  if (param !== undefined && param !== null) return { allowPrivate: Boolean(param), source: 'param' };
+  const fromEnv = String(env.AMIVERA_ALLOW_PRIVATE || '').trim().toLowerCase();
+  if (fromEnv === '1' || fromEnv === 'true' || fromEnv === 'yes') return { allowPrivate: true, source: 'env' };
+  if (fromEnv === '0' || fromEnv === 'false' || fromEnv === 'no') return { allowPrivate: false, source: 'env' };
+  const cfg = config ?? loadConfig(env);
+  if (typeof cfg.allowPrivate === 'boolean') return { allowPrivate: cfg.allowPrivate, source: 'config' };
+  return { allowPrivate: false, source: 'default' };
 }

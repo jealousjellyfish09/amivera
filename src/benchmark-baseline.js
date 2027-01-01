@@ -97,7 +97,7 @@ export async function runBaseline() {
     await amivera.launch();
     engineUsed = amivera.engineUsed;
     fallbackReason = amivera.fallbackReason;
-    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 100 });
+    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], allow_private: true, maxActions: 100 });
     const page = amivera.sessions.get(session.sessionId).page;
     for (const target of PAGES) {
       await amivera.navigate(session.sessionId, `${site.url}${target.path}`);
