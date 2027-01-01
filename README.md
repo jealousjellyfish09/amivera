@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="Amivera logo" width="140"></p>
+
 # Amivera
 
 **The true friend for every AI.**
