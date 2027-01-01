@@ -57,6 +57,26 @@ receipt for every action. No account. No telemetry.
   `approval_id`.
 - **Snapshot / rollback** of session storage and URL, and a **screenshot
   fallback** for pages a map cannot describe.
+- **Hard sites (v0.6.0)**: page maps traverse **open shadow DOM** and
+  **same-origin iframes** (elements tagged with their origin, still
+  clickable/fillable by name; cross-origin iframes are listed as frame
+  elements with an honest limit note). Ask for a deeper map on demand:
+  `get_page_map` with `detail: "summary" | "standard" | "deep"`, a
+  `section` filter, and `max_elements`.
+- **Multi-tab**: `open_tab`, `list_tabs`, `switch_tab`, `close_tab`.
+  Allowed `target=_blank` popups become new tabs; the domain allowlist
+  applies to every tab, and maps/actions act on the active tab.
+- **Downloads**: captured on every tab, saved to
+  `~/.amivera/downloads/<session>` (configurable via `download_dir` /
+  `AMIVERA_DOWNLOAD_DIR`), with the download URL checked against the
+  allowlist and a size cap (`max_download_bytes`, default 100 MB;
+  oversized files are deleted). `list_downloads` shows filename, path,
+  size, source URL, and status; every download gets a receipt.
+- **Dynamic pages + observability**: `wait_for` waits for an element
+  name, visible text, or URL substring with an honest timeout failure.
+  `get_receipts` filters by `last_n` / `status` / `action` / `success`,
+  and `explain_last_failure` summarizes what failed, the current page
+  state, and a suggested next step.
 
 ## Install
 
@@ -122,7 +142,7 @@ Three benchmarks ship in this repo. Numbers are dated snapshots
 
 | Benchmark | Command | Result |
 | --- | --- | --- |
-| Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 6,515 tokens vs 24,261 raw HTML = **73.1% fewer** |
+| Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 6,819 tokens vs 24,261 raw HTML = **71.9% fewer** |
 | Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,173 vs 57,259 raw HTML = **71.8% fewer**, all over HTTPS (Windows, 2027-01-01; Wikipedia/Hacker News/MDN reachable) |
 | Baseline | `npm run benchmark:baseline` | Page map 3,273 vs Playwright ARIA snapshot 3,577 = **8.5% fewer overall** (cheaper on 4/10 pages); 42.7% fewer than cleaned HTML |
 
@@ -139,7 +159,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.5.2). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.6.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -186,16 +206,20 @@ Start the server with `npm run mcp`, or point your MCP client at it
 
 | Tool | What it does |
 | --- | --- |
-| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`). |
+| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`. |
 | `navigate` | Go to a URL. Returns a receipt with diff. |
-| `get_page_map` | Structured elements with stable ids/names + token estimate. |
+| `get_page_map` | Structured elements with stable ids/names + token estimate. Optional `detail` (`summary`/`standard`/`deep`), `section`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
 | `click_by_name` | Click by accessible name. Approval gate for irreversible actions (`approved`, or `approval_id` in strict mode). Blocked outside `allowed_domains`. |
 | `fill_form` | Fill fields by name/label/placeholder. |
 | `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. |
 | `screenshot` | PNG fallback. |
 | `snapshot_session` / `rollback_session` | Save and restore session storage + URL. |
 | `close_session` | Close and delete session storage. |
-| `get_receipts` | Audit log of every action. |
+| `get_receipts` | Audit log of every action. Filter: `last_n`, `status`, `action`, `success`. |
+| `explain_last_failure` | What failed last, current page state, suggested next step. |
+| `list_tabs` / `open_tab` / `switch_tab` / `close_tab` | Multi-tab sessions; maps/actions act on the active tab; allowlist applies per tab. |
+| `list_downloads` | Downloads captured this session (path, size, URL, status). |
+| `wait_for` | Wait for an element name, visible text, or URL substring (dynamic content). |
 | `list_sessions` | Open sessions and engine in use. |
 | `get_engine` | Current engine choice, its source, and available choices. |
 | `set_engine` | Set + save engine (`firefox`/`chromium`) for new sessions. |
@@ -229,8 +253,8 @@ plain Node.js.
 
 ## Honest limits
 
-- A developer runtime, not a consumer browser: no human UI, tabs, or
-  bookmarks — by design.
+- A developer runtime, not a consumer browser: no human UI or
+  bookmarks — by design. (Tabs exist for the agent, not for eyes.)
 - Websites may still block automated browsing. Amivera uses an honest
   default user-agent and does not disguise the agent.
 - The approval gate is keyword-based: a guardrail, not a guarantee. In
@@ -243,9 +267,16 @@ plain Node.js.
 - The domain allowlist blocks main-frame navigations outside the list
   (clicks, submits, redirects, popups). Subresources and iframes from
   other domains can still load, as on the real web.
-- Page maps cover headings and interactive elements (max 200 shown; larger
-  pages report `totalFound`/`truncated` and keep headings, fields, and
-  buttons first). Complex apps may need the screenshot fallback.
+- Page maps cover headings and interactive elements (max 200 shown by
+  default, up to 2000 with `max_elements`; larger pages report
+  `totalFound`/`truncated` and keep headings, fields, and buttons
+  first). Open shadow roots and same-origin iframes are traversed;
+  **closed** shadow roots and cross-origin iframe contents cannot be
+  read (browser security) — cross-origin frames are listed as frame
+  elements. Complex apps may need the screenshot fallback.
+- The download size cap is enforced after the file arrives (oversized
+  downloads are deleted, not saved); it does not stop the transfer
+  itself.
 - Cookie/consent controls are flagged `consentBanner: true`; Amivera never
   auto-accepts consent.
 - Snapshot/rollback restores cookies/localStorage and URL, not in-memory

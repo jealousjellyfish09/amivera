@@ -7,10 +7,13 @@ Today is **Phase 1**.
 
 A private, local-first browser runtime for AI agents:
 
-- Real browsing engine (Firefox or Chromium/Chrome engine — saved user choice, v0.5.2)
+- Real browsing engine (Firefox or Chromium/Chrome engine — saved user choice, v0.6.0)
 - MCP tools any model can call
 - Page maps with stable ids, actions by name, receipts for every step
 - Scoped, isolated sessions; approval gate for irreversible actions
+- Hard sites (v0.6.0): shadow DOM + iframe page maps, deeper maps on
+  demand, multi-tab, downloads with allowlist + size cap, wait_for
+  dynamic content, receipt queries and failure explanations
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve
