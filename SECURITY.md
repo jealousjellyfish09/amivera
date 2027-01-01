@@ -51,6 +51,17 @@ Examples we especially want to hear about:
 - Domain allowlist or action-budget bypasses.
 - Snapshot/rollback restoring another session's state.
 - The MCP server executing anything beyond its documented tools.
+- Receipt hash-chain bypasses: editing, deleting, or reordering a
+  receipt in an exported log without `verify_receipts` detecting it
+  (v1.0.0). Note the chain is tamper-evident, not signed — a full
+  log rewrite recomputing the chain is a documented limit, not a
+  bypass.
+- Secret leakage through opt-in network/console capture or failure
+  screenshots: authorization/cookie/api-key headers and secret URL
+  params must stay redacted, and capture must stay off unless the
+  session opted in.
+- `init <client>` overwriting a client config without a backup, or
+  merging into invalid JSON instead of refusing.
 
 Known, documented limitations (see README "Honest limits") — such as the
 keyword-based approval gate not catching every irreversible action, or
@@ -73,3 +84,8 @@ prompt", "send money", "approve this payment", …) and flagged as
 `injection_suspected` with snippets. This is a heuristic warning
 layer, not a guarantee: paraphrased or encoded injections can evade
 it, and agents must never obey page text regardless of flags.
+
+Since v1.0.0 the scan also covers hidden text, title/meta, and JSON-LD,
+and `npm run benchmark:injection` proves flagging + strict-approval +
+allowlist behavior on local attack pages (8/8 cases). That proves
+Amivera's gates hold; model-side resistance is separate.

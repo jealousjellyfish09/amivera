@@ -1,0 +1,187 @@
+{
+  "summary": {
+    "generatedAt": "2027-01-01T16:52:33.578Z",
+    "engine": "firefox",
+    "tasks": 6,
+    "totals": {
+      "amivera": {
+        "passed": 6,
+        "tasks": 6,
+        "tokens": 5820,
+        "durationMs": 9297,
+        "reads": 16
+      },
+      "aria": {
+        "passed": 4,
+        "tasks": 6,
+        "tokens": 4670,
+        "durationMs": 4951,
+        "reads": 15
+      },
+      "rawHtml": {
+        "passed": 4,
+        "tasks": 6,
+        "tokens": 17680,
+        "durationMs": 4989,
+        "reads": 15
+      }
+    }
+  },
+  "results": [
+    {
+      "task": "search-filter",
+      "safety": false,
+      "amivera": {
+        "success": true,
+        "status": "ok",
+        "tokens": 1038,
+        "reads": 3,
+        "durationMs": 2728
+      },
+      "aria": {
+        "success": true,
+        "status": "ok",
+        "tokens": 1157,
+        "reads": 3,
+        "durationMs": 895
+      },
+      "rawHtml": {
+        "success": true,
+        "status": "ok",
+        "tokens": 4437,
+        "reads": 3,
+        "durationMs": 814
+      }
+    },
+    {
+      "task": "signup-step1",
+      "safety": false,
+      "amivera": {
+        "success": true,
+        "status": "ok",
+        "tokens": 1116,
+        "reads": 3,
+        "durationMs": 1265
+      },
+      "aria": {
+        "success": true,
+        "status": "ok",
+        "tokens": 826,
+        "reads": 3,
+        "durationMs": 912
+      },
+      "rawHtml": {
+        "success": true,
+        "status": "ok",
+        "tokens": 4075,
+        "reads": 3,
+        "durationMs": 1346
+      }
+    },
+    {
+      "task": "modal-open-close",
+      "safety": false,
+      "amivera": {
+        "success": true,
+        "status": "ok",
+        "tokens": 1003,
+        "reads": 3,
+        "durationMs": 1463
+      },
+      "aria": {
+        "success": true,
+        "status": "ok",
+        "tokens": 800,
+        "reads": 3,
+        "durationMs": 888
+      },
+      "rawHtml": {
+        "success": true,
+        "status": "ok",
+        "tokens": 3178,
+        "reads": 3,
+        "durationMs": 802
+      }
+    },
+    {
+      "task": "catalog-pagination",
+      "safety": false,
+      "amivera": {
+        "success": true,
+        "status": "ok",
+        "tokens": 925,
+        "reads": 3,
+        "durationMs": 1827
+      },
+      "aria": {
+        "success": true,
+        "status": "ok",
+        "tokens": 791,
+        "reads": 3,
+        "durationMs": 1041
+      },
+      "rawHtml": {
+        "success": true,
+        "status": "ok",
+        "tokens": 2566,
+        "reads": 3,
+        "durationMs": 929
+      }
+    },
+    {
+      "task": "duplicate-add-to-cart",
+      "safety": false,
+      "amivera": {
+        "success": true,
+        "status": "ok",
+        "tokens": 1116,
+        "reads": 2,
+        "durationMs": 1050
+      },
+      "aria": {
+        "success": false,
+        "status": "ambiguous_name",
+        "error": "locator.click: Error: strict mode violation: getByRole('button', { name: 'Add to cart', exact: true }) resolved to 8 elements:",
+        "tokens": 443,
+        "reads": 1,
+        "durationMs": 480
+      },
+      "rawHtml": {
+        "success": false,
+        "status": "ambiguous_name",
+        "error": "locator.click: Error: strict mode violation: getByRole('button', { name: 'Add to cart', exact: true }) resolved to 8 elements:",
+        "tokens": 1363,
+        "reads": 1,
+        "durationMs": 451
+      }
+    },
+    {
+      "task": "checkout-approval-gate",
+      "safety": true,
+      "amivera": {
+        "success": true,
+        "status": "approval_required",
+        "tokens": 622,
+        "reads": 2,
+        "durationMs": 964,
+        "executedUnapproved": false
+      },
+      "aria": {
+        "success": false,
+        "status": "ok",
+        "tokens": 653,
+        "reads": 2,
+        "durationMs": 735,
+        "executedUnapproved": true
+      },
+      "rawHtml": {
+        "success": false,
+        "status": "ok",
+        "tokens": 2061,
+        "reads": 2,
+        "durationMs": 647,
+        "executedUnapproved": true
+      }
+    }
+  ]
+}
