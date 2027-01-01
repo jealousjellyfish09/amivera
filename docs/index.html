@@ -223,7 +223,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <a href="#features">Features</a>
       <a href="#developers">For developers</a>
       <a href="#roadmap">Roadmap</a>
-      <a class="pill" href="https://github.com/jealousjellyfish09/amivera">v1.0.0 · public on GitHub, npm &amp; MCP Registry</a>
+      <a class="pill" href="https://github.com/jealousjellyfish09/amivera">v1.1.0 · public on GitHub, npm &amp; MCP Registry</a>
     </div>
   </div>
 </nav>
@@ -290,12 +290,12 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
     </div>
     <div class="stats">
       <div class="stat reveal"><div class="num">9<em>/9</em></div><p>Local benchmark tasks passed — cheapest product, search + filters, multi-step signup, tables, modal, pagination, checkout gate.</p></div>
-      <div class="stat reveal"><div class="num">71.9<em>%</em></div><p>Fewer tokens than raw HTML on the local benchmark (6,819 vs 24,261 tokens, same estimator for both).</p></div>
+      <div class="stat reveal"><div class="num">67.2<em>%</em></div><p>Fewer tokens than raw HTML on the local benchmark (7,952 vs 24,261 tokens, same estimator for both). Action results now return live diffs, not full maps.</p></div>
       <div class="stat reveal"><div class="num">6<em>/6</em></div><p>Read-only tasks passed on 4 real websites — finding the cheapest book, category navigation, quote extraction, pagination.</p></div>
       <div class="stat reveal"><div class="num">71.8<em>%</em></div><p>Fewer tokens than raw HTML on those real sites over HTTPS (16,173 vs 57,259, verified on Windows 2027-01-01). Average task: about 2.1 seconds, network included.</p></div>
     </div>
     <div class="honest reveal">
-      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. Against Playwright's ARIA snapshot, page maps were 3.8% fewer tokens overall but cheaper on only 4 of 10 pages, and on interactive head-to-head tasks Amivera passed 6/6 vs the snapshot's 4/6 while feeding more tokens — the edge is stable clickable ids, receipts, and the approval gate. Injection-resistance suite: 8/8 attack cases flagged with gates holding.
+      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. Against Playwright's ARIA snapshot, full page maps are now 12.2% more tokens overall (cheaper on 2 of 10 pages) — stability signals cost tokens, stated plainly — but on interactive head-to-head tasks with live diff maps Amivera passed 6/6 at 3,908 tokens vs the snapshot's 4/6 at 4,670. The edge is stable clickable ids, diffs, receipts, and the approval gate. Injection-resistance suite: 8/8 attack cases flagged with gates holding.
     </div>
   </div>
 </section>
@@ -310,7 +310,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="19" cy="17" r="2.4"/></svg></div>
         <h3>Page maps, not screenshots</h3>
-        <p>Headings and interactive elements as compact JSON with stable ids and accessible names — including open shadow DOM and same-origin iframes — plus a token estimate, so your agent knows what a page costs before reading it. Ask for a summary, standard, or deep map of one section.</p>
+        <p>Headings and interactive elements as compact JSON with stable ids and accessible names — including open shadow DOM and same-origin iframes — plus a token estimate, so your agent knows what a page costs before reading it. Ask for a summary, standard, or deep map, one focus region (main/form/cart/nav/dialog), or just the diff since your last map. Elements carry stability signals, and stale re-rendered controls are re-mapped and retried once.</p>
       </article>
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h11M12 6l6 6-6 6"/></svg></div>
@@ -330,7 +330,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
         <h3>Approval gate &amp; trust labels</h3>
-        <p>Irreversible-looking actions — place order, pay, delete — pause for human approval. Strict approval is on by default: a human terminal approval the AI cannot give itself. Private/local hosts are blocked (SSRF guard) and downloads are gated off by default. Page content is labeled <code>untrusted_data</code> with provenance: data, never instructions.</p>
+        <p>Irreversible-looking actions — place order, pay, delete — pause for human approval. Strict approval is on by default: a human approval the AI cannot give itself — terminal, local approval web UI, or an expiring pre-approved pattern the human sets. Private/local hosts are blocked (SSRF guard) and downloads are gated off by default. Page content is labeled <code>untrusted_data</code> with provenance: data, never instructions.</p>
       </article>
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.7 3.9 9S14.6 18.4 12 21c-2.6-2.6-3.9-5.7-3.9-9S9.4 5.6 12 3z"/></svg></div>
@@ -367,7 +367,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
   <div class="wrap">
     <div class="sec-head reveal">
       <h2>For developers building agents.</h2>
-      <p>Amivera runs locally with Node.js and speaks MCP over stdio. Point your AI client at it and 32 tools appear: one-call browse, batch steps, sessions, tabs, page maps, named actions, typed extraction contracts, downloads, hash-chained receipts. Or run <code>npx amivera init cursor</code> and Amivera writes the config for you, backup first.</p>
+      <p>Amivera runs locally with Node.js and speaks MCP over stdio. Point your AI client at it and 39 tools appear: one-call browse, batch steps, sessions, tabs, focus/diff page maps, named actions with stale retry, typed extraction contracts, downloads and gated uploads, pause/resume, hash-chained receipts. Or run <code>npx amivera init cursor</code> and Amivera writes the config for you, backup first.</p>
     </div>
     <div class="code-grid">
       <div class="code-card reveal">
@@ -427,7 +427,7 @@ npm install &amp;&amp; npm run demo</pre>
   <div class="wrap">
     <div class="waitlist reveal">
       <h2>The door is open. Come in, friend.</h2>
-      <p>Amivera v1.0.0 is public: install it from npm, find it in the MCP Registry, or read every line on GitHub. Try the demo, break it honestly, and tell us what your agent needs.</p>
+      <p>Amivera v1.1.0 is public: install it from npm, find it in the MCP Registry, or read every line on GitHub. Try the demo, break it honestly, and tell us what your agent needs.</p>
       <a class="btn" href="https://github.com/jealousjellyfish09/amivera">Star Amivera on GitHub</a>
       <a class="btn btn-ghost" href="https://www.npmjs.com/package/amivera">Try it from npm</a>
       <small>No trackers on this page, no email collection. Privacy is the product.</small>
@@ -439,7 +439,7 @@ npm install &amp;&amp; npm run demo</pre>
 <footer>
   <div class="wrap foot">
     <p><strong>Amivera</strong> — Ami, friend. Vera, true. The true friend for every AI.</p>
-    <p>v1.0.0 public · <a href="https://github.com/jealousjellyfish09/amivera">GitHub</a> · <a href="https://www.npmjs.com/package/amivera">npm</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a> · Benchmarks are dated snapshots</p>
+    <p>v1.1.0 public · <a href="https://github.com/jealousjellyfish09/amivera">GitHub</a> · <a href="https://www.npmjs.com/package/amivera">npm</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a> · Benchmarks are dated snapshots</p>
   </div>
 </footer>
 
