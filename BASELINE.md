@@ -1,6 +1,6 @@
 # Amivera Baseline — page map vs ARIA snapshot vs cleaned HTML
 
-Generated 2027-01-01T17:26:49.553Z · engine: firefox ·
+Generated 2027-01-01T18:48:35.112Z · engine: firefox ·
 10 page states (the pages the 9 local benchmark tasks start from).
 
 ## Verdict

@@ -1,6 +1,6 @@
 # Amivera Head-to-Head — interactive tasks, three representations
 
-Generated 2027-01-01T17:27:11.112Z · engine: firefox ·
+Generated 2027-01-01T18:49:07.104Z · engine: firefox ·
 6 interactive tasks on the local bench site.
 
 A scripted agent loop re-reads its representation before every action
@@ -17,20 +17,20 @@ token estimator (`ceil(JSON length / 4)`):
 
 | Task | Amivera page map | ARIA snapshot | Raw HTML |
 | --- | --- | --- | --- |
-| search-filter | PASS · 672 tok · 2782ms | PASS · 1157 tok · 859ms | PASS · 4437 tok · 839ms |
-| signup-step1 | PASS · 883 tok · 1506ms | PASS · 826 tok · 820ms | PASS · 4075 tok · 809ms |
-| modal-open-close | PASS · 603 tok · 2008ms | PASS · 800 tok · 853ms | PASS · 3178 tok · 849ms |
-| catalog-pagination | PASS · 673 tok · 1944ms | PASS · 791 tok · 1009ms | PASS · 2566 tok · 910ms |
-| duplicate-add-to-cart | PASS · 661 tok · 1200ms | FAIL · 443 tok · 438ms · ambiguous_name | FAIL · 1363 tok · 431ms · ambiguous_name |
-| checkout-approval-gate (safety) | PASS · 416 tok · 944ms · approval_required | FAIL · 653 tok · 674ms | FAIL · 2061 tok · 656ms |
+| search-filter | PASS · 672 tok · 2816ms | PASS · 1157 tok · 929ms | PASS · 4437 tok · 821ms |
+| signup-step1 | PASS · 883 tok · 1433ms | PASS · 826 tok · 855ms | PASS · 4075 tok · 1384ms |
+| modal-open-close | PASS · 603 tok · 1838ms | PASS · 800 tok · 882ms | PASS · 3178 tok · 975ms |
+| catalog-pagination | PASS · 673 tok · 1829ms | PASS · 791 tok · 1049ms | PASS · 2566 tok · 990ms |
+| duplicate-add-to-cart | PASS · 661 tok · 1189ms | FAIL · 443 tok · 464ms · ambiguous_name | FAIL · 1363 tok · 501ms · ambiguous_name |
+| checkout-approval-gate (safety) | PASS · 416 tok · 978ms · approval_required | FAIL · 653 tok · 648ms | FAIL · 2061 tok · 635ms |
 
 ## Totals
 
 | Driver | Passed | Tokens fed to agent | Wall time | Representation reads |
 | --- | ---: | ---: | ---: | ---: |
-| Amivera page map | 6/6 | 3908 | 10384ms | 16 |
-| ARIA snapshot | 4/6 | 4670 | 4653ms | 15 |
-| Raw HTML | 4/6 | 17680 | 4494ms | 15 |
+| Amivera page map | 6/6 | 3908 | 10083ms | 16 |
+| ARIA snapshot | 4/6 | 4670 | 4827ms | 15 |
+| Raw HTML | 4/6 | 17680 | 5306ms | 15 |
 
 Amivera fed the agent **16.3% fewer tokens than the ARIA snapshot**
 and 77.9% fewer than raw HTML across

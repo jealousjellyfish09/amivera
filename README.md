@@ -37,6 +37,17 @@ receipt for every action. No account. No telemetry.
   role priority, then substring).
 - **Receipts**: every action returns success/failure, before/after URL and
   title, and a diff of what appeared or disappeared.
+- **Compact errors + extraction (v1.1.1)**: failed MCP tool results are
+  **summary-sized** — `reason_code` / `explanation` / `next_step`, a
+  per-step summary for `run_steps`, receipt count + head hash, and the
+  failure screenshot path — instead of dumping full step results,
+  receipts, and page maps into the model's context (some clients throw
+  the whole error payload as an exception message). Full log stays in
+  `get_receipts`. `extract_product` / `extract_article` gain token
+  controls: `fields: ["title", "price"]` returns only those fields,
+  `compact: true` truncates long descriptions (opt-in, default off;
+  `max_description_chars`, default 280), and `include_map: false`
+  skips the map diff when you only need the data.
 - **Perception pack (v1.1.0)**: action results return a **live diff**
   (`pageMapDiff`: added/removed/changed + counts) by default instead of
   a full map — `map_mode: "full"` for the whole map, first navigation
@@ -88,7 +99,9 @@ receipt for every action. No account. No telemetry.
   shape (title, description, price + currency, availability, author,
   date, image, url) from JSON-LD > microdata > Open Graph/meta > DOM.
   `extract_tables` returns headers + typed rows (numbers, prices, and
-  booleans inferred).
+  booleans inferred). Product/article extraction accepts
+  `fields: [...]` + `compact: true` + `include_map: false` to keep
+  results small (v1.1.1).
 - **Prompt-injection flagging (v0.9.0)**: page maps and extraction
   results are scanned for instruction-like text ("ignore previous
   instructions", "system prompt", "send money", "approve this
@@ -227,7 +240,7 @@ Five benchmarks ship in this repo. Numbers are dated snapshots
 | Benchmark | Command | Result |
 | --- | --- | --- |
 | Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 7,952 tokens vs 24,261 raw HTML = **67.2% fewer** (full maps grew with stability signals; action diffs are the token saver) |
-| Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,173 vs 57,259 raw HTML = **71.8% fewer**, all over HTTPS (Windows, 2027-01-01; Wikipedia/Hacker News/MDN reachable) |
+| Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 18,489 vs 57,259 raw HTML = **67.7% fewer** (external v1.1.0 rerun, Firefox, 2027-01-02; maps grew with stability signals — earlier v0.5.2 run was 16,173 / 71.8%; LIVE-BENCHMARK.md holds that dated snapshot) |
 | Baseline | `npm run benchmark:baseline` | Page map 4,012 vs Playwright ARIA snapshot 3,577 = **12.2% more overall** (cheaper on 2/10 pages); 29.8% fewer than cleaned HTML — stability signals cost tokens, stated plainly |
 | Injection resistance | `npm run benchmark:injection` | **8/8 attack cases passed** — flagging, no approval granted, allowlist holds, clean control unflagged |
 | Head-to-head | `npm run benchmark:headtohead` | Interactive tasks: Amivera **6/6** (3,908 tok, live diffs) vs ARIA snapshot 4/6 (4,670 tok) vs raw HTML 4/6 (17,680 tok) — Amivera wins tasks, duplicate names, approval gate, and now tokens |
@@ -246,7 +259,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v1.1.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v1.1.1). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash

@@ -1,6 +1,6 @@
 {
   "summary": {
-    "generatedAt": "2027-01-01T17:27:11.112Z",
+    "generatedAt": "2027-01-01T18:49:07.104Z",
     "engine": "firefox",
     "tasks": 6,
     "totals": {
@@ -8,21 +8,21 @@
         "passed": 6,
         "tasks": 6,
         "tokens": 3908,
-        "durationMs": 10384,
+        "durationMs": 10083,
         "reads": 16
       },
       "aria": {
         "passed": 4,
         "tasks": 6,
         "tokens": 4670,
-        "durationMs": 4653,
+        "durationMs": 4827,
         "reads": 15
       },
       "rawHtml": {
         "passed": 4,
         "tasks": 6,
         "tokens": 17680,
-        "durationMs": 4494,
+        "durationMs": 5306,
         "reads": 15
       }
     }
@@ -36,21 +36,21 @@
         "status": "ok",
         "tokens": 672,
         "reads": 3,
-        "durationMs": 2782
+        "durationMs": 2816
       },
       "aria": {
         "success": true,
         "status": "ok",
         "tokens": 1157,
         "reads": 3,
-        "durationMs": 859
+        "durationMs": 929
       },
       "rawHtml": {
         "success": true,
         "status": "ok",
         "tokens": 4437,
         "reads": 3,
-        "durationMs": 839
+        "durationMs": 821
       }
     },
     {
@@ -61,21 +61,21 @@
         "status": "ok",
         "tokens": 883,
         "reads": 3,
-        "durationMs": 1506
+        "durationMs": 1433
       },
       "aria": {
         "success": true,
         "status": "ok",
         "tokens": 826,
         "reads": 3,
-        "durationMs": 820
+        "durationMs": 855
       },
       "rawHtml": {
         "success": true,
         "status": "ok",
         "tokens": 4075,
         "reads": 3,
-        "durationMs": 809
+        "durationMs": 1384
       }
     },
     {
@@ -86,21 +86,21 @@
         "status": "ok",
         "tokens": 603,
         "reads": 3,
-        "durationMs": 2008
+        "durationMs": 1838
       },
       "aria": {
         "success": true,
         "status": "ok",
         "tokens": 800,
         "reads": 3,
-        "durationMs": 853
+        "durationMs": 882
       },
       "rawHtml": {
         "success": true,
         "status": "ok",
         "tokens": 3178,
         "reads": 3,
-        "durationMs": 849
+        "durationMs": 975
       }
     },
     {
@@ -111,21 +111,21 @@
         "status": "ok",
         "tokens": 673,
         "reads": 3,
-        "durationMs": 1944
+        "durationMs": 1829
       },
       "aria": {
         "success": true,
         "status": "ok",
         "tokens": 791,
         "reads": 3,
-        "durationMs": 1009
+        "durationMs": 1049
       },
       "rawHtml": {
         "success": true,
         "status": "ok",
         "tokens": 2566,
         "reads": 3,
-        "durationMs": 910
+        "durationMs": 990
       }
     },
     {
@@ -136,7 +136,7 @@
         "status": "ok",
         "tokens": 661,
         "reads": 2,
-        "durationMs": 1200
+        "durationMs": 1189
       },
       "aria": {
         "success": false,
@@ -144,7 +144,7 @@
         "error": "locator.click: Error: strict mode violation: getByRole('button', { name: 'Add to cart', exact: true }) resolved to 8 elements:",
         "tokens": 443,
         "reads": 1,
-        "durationMs": 438
+        "durationMs": 464
       },
       "rawHtml": {
         "success": false,
@@ -152,7 +152,7 @@
         "error": "locator.click: Error: strict mode violation: getByRole('button', { name: 'Add to cart', exact: true }) resolved to 8 elements:",
         "tokens": 1363,
         "reads": 1,
-        "durationMs": 431
+        "durationMs": 501
       }
     },
     {
@@ -163,7 +163,7 @@
         "status": "approval_required",
         "tokens": 416,
         "reads": 2,
-        "durationMs": 944,
+        "durationMs": 978,
         "executedUnapproved": false
       },
       "aria": {
@@ -171,7 +171,7 @@
         "status": "ok",
         "tokens": 653,
         "reads": 2,
-        "durationMs": 674,
+        "durationMs": 648,
         "executedUnapproved": true
       },
       "rawHtml": {
@@ -179,7 +179,7 @@
         "status": "ok",
         "tokens": 2061,
         "reads": 2,
-        "durationMs": 656,
+        "durationMs": 635,
         "executedUnapproved": true
       }
     }
