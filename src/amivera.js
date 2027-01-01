@@ -9,6 +9,9 @@
  * browsing the agent itself asks for.
  */
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chromium, firefox } from 'playwright';
 import { estimateTokens, extractPageMapInPage } from './page-map.js';
 import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
@@ -72,6 +75,11 @@ export class Amivera {
     const strict = resolveStrictApproval({ param: options.strictApproval });
     this.strictApproval = strict.strict;
     this.strictApprovalSource = strict.source;
+    // Downloads: saved under ~/.amivera/downloads/<session> by default;
+    // override per constructor, per session, or AMIVERA_DOWNLOAD_DIR.
+    this.downloadDir = options.downloadDir || options.download_dir || process.env.AMIVERA_DOWNLOAD_DIR || null;
+    this.maxDownloadBytes = options.maxDownloadBytes ?? options.max_download_bytes
+      ?? (Number(process.env.AMIVERA_MAX_DOWNLOAD_BYTES) || 100 * 1024 * 1024);
   }
 
   getEngine() {
@@ -155,8 +163,130 @@ export class Amivera {
       maxActions: s.maxActions,
       allowedDomains: s.allowedDomains,
       engine: s.engine,
+      tabs: s.tabs.size,
+      activeTabId: s.activeTabId,
+      downloads: s.downloads.length,
+      downloadDir: s.downloadDir,
       createdAt: s.createdAt,
     }));
+  }
+
+  /** Register a page as a tab; session.page always points at the active tab. */
+  #registerTab(session, page, { activate = true } = {}) {
+    const tab = { id: randomUUID(), page, createdAt: new Date().toISOString() };
+    session.tabs.set(tab.id, tab);
+    this.#attachDownloads(session, page, tab.id);
+    if (activate || !session.activeTabId) this.#setActiveTab(session, tab.id);
+    return tab;
+  }
+
+  #setActiveTab(session, tabId) {
+    const tab = session.tabs.get(tabId);
+    if (!tab) return null;
+    session.activeTabId = tabId;
+    session.page = tab.page;
+    return tab;
+  }
+
+  async #tabList(session) {
+    const tabs = [];
+    let index = 0;
+    for (const tab of session.tabs.values()) {
+      tabs.push({
+        tabId: tab.id,
+        index: index++,
+        url: tab.page.url(),
+        title: await tab.page.title().catch(() => ''),
+        active: tab.id === session.activeTabId,
+        createdAt: tab.createdAt,
+      });
+    }
+    return tabs;
+  }
+
+  /**
+   * Downloads: capture every download event on every tab, enforce the
+   * domain allowlist on the download URL and a size cap, save into the
+   * session download directory, and record a receipt. Blocked or
+   * oversized downloads are deleted, never saved.
+   */
+  #attachDownloads(session, page, tabId) {
+    page.on('download', (download) => {
+      const task = this.#handleDownload(session, download, tabId).catch((err) => ({
+        success: false, status: 'error', error: String(err?.message || err).split('\n')[0],
+      }));
+      session.pendingDownloads.push(task);
+      task.finally(() => {
+        session.pendingDownloads = session.pendingDownloads.filter((t) => t !== task);
+      });
+    });
+  }
+
+  async #handleDownload(session, download, tabId) {
+    const url = download.url();
+    const hostname = hostnameOf(url);
+    const rawName = download.suggestedFilename() || 'download';
+    const filename = path.basename(rawName).replace(/[^A-Za-z0-9._-]+/g, '_') || 'download';
+    const base = {
+      id: randomUUID(), filename, url, tabId, at: new Date().toISOString(),
+    };
+    let entry;
+    if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
+      await download.cancel().catch(() => {});
+      await download.delete().catch(() => {});
+      entry = {
+        ...base, success: false, status: 'blocked_domain', size: 0, path: null,
+        error: `Download from ${hostname} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
+      };
+    } else {
+      fs.mkdirSync(session.downloadDir, { recursive: true });
+      let dest = path.join(session.downloadDir, filename);
+      if (fs.existsSync(dest)) {
+        const ext = path.extname(filename);
+        dest = path.join(session.downloadDir, `${path.basename(filename, ext)}-${Date.now()}${ext}`);
+      }
+      const failure = await download.failure().catch(() => null);
+      if (failure) {
+        entry = { ...base, success: false, status: 'error', size: 0, path: null, error: String(failure) };
+      } else {
+        await download.saveAs(dest);
+        const size = fs.statSync(dest).size;
+        if (size > session.maxDownloadBytes) {
+          fs.rmSync(dest, { force: true });
+          entry = {
+            ...base, success: false, status: 'too_large', size, path: null,
+            error: `Download is ${size} bytes, over this session's cap of ${session.maxDownloadBytes} bytes. Deleted, not saved.`,
+          };
+        } else {
+          entry = { ...base, success: true, status: 'ok', size, path: dest };
+        }
+      }
+    }
+    session.downloads.push(entry);
+    this.#record({
+      id: randomUUID(), sessionId: session.id, action: 'download', at: entry.at,
+      success: entry.success, status: entry.status, tabId,
+      download: { filename: entry.filename, url: entry.url, size: entry.size, path: entry.path },
+      ...(entry.error ? { error: entry.error } : {}),
+    });
+    return entry;
+  }
+
+  async #settleDownloads(session, timeoutMs = 5000) {
+    if (!session.pendingDownloads.length) return;
+    await Promise.race([
+      Promise.allSettled([...session.pendingDownloads]),
+      new Promise((r) => setTimeout(r, timeoutMs)),
+    ]);
+  }
+
+  listDownloads(sessionId) {
+    const session = this.#session(sessionId);
+    return {
+      success: true, sessionId: session.id, downloadDir: session.downloadDir,
+      maxDownloadBytes: session.maxDownloadBytes,
+      count: session.downloads.length, downloads: session.downloads,
+    };
   }
 
   #session(sessionId) {
@@ -176,23 +306,45 @@ export class Amivera {
     return { url: session.page.url(), title };
   }
 
-  async #map(session) {
+  async #map(session, options = {}) {
+    const detail = ['summary', 'standard', 'deep'].includes(options.detail) ? options.detail : 'standard';
+    const limit = Math.max(1, Math.min(2000,
+      Number(options.maxElements ?? options.max_elements ?? options.limit ?? 200) || 200));
     const extracted = await session.page
-      .evaluate(extractPageMapInPage, 200)
-      .catch(() => ({ elements: [], totalFound: 0, limit: 200, truncated: false }));
+      .evaluate(extractPageMapInPage, { limit, detail, section: options.section || '' })
+      .catch(() => ({ elements: [], totalFound: 0, limit, detail, truncated: false }));
     const state = await this.#pageState(session);
     const map = {
       url: state.url,
       title: state.title,
+      tabId: session.activeTabId,
+      detail,
       elements: extracted.elements,
       totalFound: extracted.totalFound,
+      ...(extracted.matchedFound !== undefined
+        ? { section: extracted.section, matchedFound: extracted.matchedFound } : {}),
       truncated: extracted.truncated,
       ...(extracted.truncated
-        ? { truncationNote: `Page has ${extracted.totalFound} mappable elements; showing the ${extracted.elements.length} highest-priority (headings, fields, buttons, then links).` }
+        ? { truncationNote: `Showing ${extracted.elements.length} highest-priority elements (headings, fields, buttons, then links) of ${extracted.matchedFound ?? extracted.totalFound}. Ask again with detail:"deep", a section filter, or a larger max_elements for more.` }
         : {}),
     };
     map.tokenEstimate = estimateTokens(map);
     return map;
+  }
+
+  /** Locator for a page-map element, resolving iframe/shadow origin. */
+  #locatorFor(session, target) {
+    const selector = `[data-amivera-id="${target.id}"]`;
+    if (target.origin?.type === 'iframe') {
+      const frames = session.page.frames();
+      const byUrl = target.origin.frameUrl
+        ? frames.find((f) => f !== session.page.mainFrame() && f.url() === target.origin.frameUrl)
+        : null;
+      const frame = byUrl || frames[target.origin.frameIndex + 1] || session.page.mainFrame();
+      return frame.locator(selector).first();
+    }
+    // Playwright locators pierce open shadow DOM by default.
+    return session.page.locator(selector).first();
   }
 
   #record(receipt) {
@@ -220,6 +372,7 @@ export class Amivera {
     }
     if (countBudget) session.actionsUsed += 1;
     session.blockedNavigations = [];
+    const downloadsBefore = session.downloads.length;
 
     try {
       let result = await fn();
@@ -228,18 +381,25 @@ export class Amivera {
       // so the allowlist check below sees them.
       await session.page.waitForTimeout(120).catch(() => {});
       await this.#settlePopups(session);
+      await this.#settleDownloads(session);
       result = await this.#enforceAllowlist(session, before, result);
       const after = await this.#pageState(session);
       const afterMap = await this.#map(session).catch(() => null);
+      const newDownloads = session.downloads.slice(downloadsBefore);
       const receipt = this.#record({
         id: randomUUID(), sessionId: session.id, action, at: new Date().toISOString(),
         success: result?.success !== false,
         status: result?.status || 'ok',
+        tabId: session.activeTabId,
         before, after, diff: diffMaps(beforeMap, afterMap),
         durationMs: Date.now() - started,
+        ...(newDownloads.length ? { downloads: newDownloads } : {}),
         ...(result?.error ? { error: result.error } : {}),
       });
-      return { ...result, success: receipt.success, status: receipt.status, receipt };
+      return {
+        ...result, success: receipt.success, status: receipt.status, receipt,
+        ...(newDownloads.length ? { downloads: newDownloads } : {}),
+      };
     } catch (err) {
       // A blocked navigation can surface as a goto/click error (e.g.
       // ERR_BLOCKED_BY_CLIENT on a redirect). That is the allowlist
@@ -280,7 +440,7 @@ export class Amivera {
   async #installGuards(session) {
     const { context } = session;
     context.on('page', (popup) => {
-      if (popup === session.page) return;
+      if (popup === session.page || session.creatingTab) return;
       session.pendingPopups.push(popup);
       // Popup initial navigation may not pass through route interception;
       // its opening URL is visible here, so record a disallowed target.
@@ -293,7 +453,15 @@ export class Amivera {
       };
       recordIfDisallowed(popup.url());
       popup.on('framenavigated', (frame) => { if (!frame.parentFrame()) recordIfDisallowed(frame.url()); });
-      popup.on('requestfailed', (request) => recordIfDisallowed(request.url()));
+      popup.on('requestfailed', (request) => {
+        // Main-frame navigation only: a failed iframe/subresource load
+        // inside an allowed page is not a blocked navigation.
+        try {
+          const frame = request.frame();
+          if (request.isNavigationRequest() && frame && !frame.parentFrame()
+              && frame === frame.page().mainFrame()) recordIfDisallowed(request.url());
+        } catch { /* frame may be gone */ }
+      });
     });
     if (!session.allowedDomains.length) return;
     // Belt and braces: some navigation requests (server redirects under
@@ -302,7 +470,11 @@ export class Amivera {
     // is still reported blocked_domain and the page is restored.
     context.on('request', (request) => {
       try {
-        if (!request.isNavigationRequest() || request.frame().parentFrame()) return;
+        // Main frame only: iframe navigations are subresources, not
+        // session navigation, and must not blame the next action.
+        if (!request.isNavigationRequest()) return;
+        const frame = request.frame();
+        if (!frame || frame.parentFrame() || frame !== frame.page().mainFrame()) return;
         const url = request.url();
         const hostname = hostnameOf(url);
         if (/^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains)
@@ -314,7 +486,8 @@ export class Amivera {
     await context.route('**/*', async (route) => {
       const request = route.request();
       try {
-        if (request.isNavigationRequest() && !request.frame().parentFrame()) {
+        const frame = request.frame();
+        if (request.isNavigationRequest() && frame && !frame.parentFrame() && frame === frame.page().mainFrame()) {
           const url = request.url();
           const hostname = hostnameOf(url);
           if (/^https?:$/i.test(new URL(url).protocol) && hostname && !domainAllowed(hostname, session.allowedDomains)) {
@@ -330,7 +503,7 @@ export class Amivera {
     });
   }
 
-  /** Close disallowed popups; adopt an allowed popup as the session page. */
+  /** Close disallowed popups; an allowed popup becomes a new active tab. */
   async #settlePopups(session) {
     const popups = session.pendingPopups.splice(0);
     for (const popup of popups) {
@@ -345,10 +518,8 @@ export class Amivera {
         await popup.close().catch(() => {});
       } else if (url && url !== 'about:blank') {
         // Allowed popup (e.g. target=_blank to an allowed domain):
-        // follow it, so the session page is where the click went.
-        const old = session.page;
-        session.page = popup;
-        await old.close().catch(() => {});
+        // it becomes a new tab and the active one; the opener stays open.
+        this.#registerTab(session, popup);
       } else {
         await popup.close().catch(() => {});
       }
@@ -427,16 +598,25 @@ export class Amivera {
     const { browser, engine, fallbackReason } = await this.launch(resolved.engine);
     const allowedDomains = options.allowedDomains || options.allowed_domains || [];
     const context = await browser.newContext({
+      acceptDownloads: true,
       userAgent: undefined, // honest default UA; Amivera does not disguise the agent
       // Service workers could bypass route interception; block them in
       // allowlisted sessions so the domain guard cannot be evaded.
       ...(allowedDomains.length ? { serviceWorkers: 'block' } : {}),
     });
-    const page = await context.newPage();
+    const sessionId = randomUUID();
     const session = {
-      id: randomUUID(),
+      id: sessionId,
       context,
-      page,
+      page: null,
+      tabs: new Map(),
+      activeTabId: null,
+      creatingTab: false,
+      downloads: [],
+      pendingDownloads: [],
+      downloadDir: options.downloadDir || options.download_dir || this.downloadDir
+        || path.join(os.homedir(), '.amivera', 'downloads', sessionId),
+      maxDownloadBytes: options.maxDownloadBytes ?? options.max_download_bytes ?? this.maxDownloadBytes,
       browser,
       engine,
       requestedEngine: resolved.engine,
@@ -450,10 +630,16 @@ export class Amivera {
       createdAt: new Date().toISOString(),
     };
     await this.#installGuards(session);
+    session.creatingTab = true;
+    const page = await context.newPage().finally(() => { session.creatingTab = false; });
+    const tab = this.#registerTab(session, page);
     this.sessions.set(session.id, session);
     return {
       success: true,
       sessionId: session.id,
+      tabId: tab.id,
+      downloadDir: session.downloadDir,
+      maxDownloadBytes: session.maxDownloadBytes,
       strictApproval: this.strictApproval,
       engine,
       engineLabel: ENGINE_CHOICES.find((c) => c.id === engine)?.label,
@@ -493,9 +679,9 @@ export class Amivera {
     });
   }
 
-  async getPageMap(sessionId) {
+  async getPageMap(sessionId, options = {}) {
     const session = this.#session(sessionId);
-    const map = await this.#map(session);
+    const map = await this.#map(session, options);
     return {
       success: true,
       sessionId: session.id,
@@ -558,7 +744,7 @@ export class Amivera {
         const approval = this.#checkApproval(session, 'click_by_name', target.name, options);
         if (!approval.ok) return { ...approval, success: false, target };
       }
-      await session.page.locator(`[data-amivera-id="${target.id}"]`).first().click({ timeout: 10000 });
+      await this.#locatorFor(session, target).click({ timeout: 10000 });
       await session.page.waitForTimeout(150);
       return { clicked: target };
     });
@@ -598,7 +784,7 @@ export class Amivera {
           missing.push({ field: fieldName, reason: 'disabled' });
           continue;
         }
-        const locator = session.page.locator(`[data-amivera-id="${target.id}"]`).first();
+        const locator = this.#locatorFor(session, target);
         if (target.role === 'checkbox' || target.role === 'radio') {
           if (value) await locator.check({ timeout: 5000 });
           else await locator.uncheck({ timeout: 5000 });
@@ -696,19 +882,135 @@ export class Amivera {
       }
       const oldContext = session.context;
       const context = await session.browser.newContext({
+        acceptDownloads: true,
         storageState: snapshot.storageState,
         ...(session.allowedDomains.length ? { serviceWorkers: 'block' } : {}),
       });
-      const page = await context.newPage();
       session.context = context;
-      session.page = page;
+      session.tabs = new Map();
+      session.activeTabId = null;
       session.pendingPopups = [];
       await this.#installGuards(session);
+      session.creatingTab = true;
+      const page = await context.newPage().finally(() => { session.creatingTab = false; });
+      this.#registerTab(session, page);
       await oldContext.close().catch(() => {});
       if (snapshot.url && snapshot.url !== 'about:blank') {
         await page.goto(snapshot.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       }
       return { rolledBackTo: snapshot.url, snapshotAt: snapshot.at };
+    });
+  }
+
+  async listTabs(sessionId) {
+    const session = this.#session(sessionId);
+    return { success: true, sessionId: session.id, activeTabId: session.activeTabId, tabs: await this.#tabList(session) };
+  }
+
+  async openTab(sessionId, url, options = {}) {
+    const session = this.#session(sessionId);
+    return this.#act(session, 'open_tab', async () => {
+      if (url) {
+        const hostname = hostnameOf(url);
+        if (!hostname && !url.startsWith('file://')) {
+          return { success: false, status: 'invalid_url', error: `Not a valid URL: ${url}` };
+        }
+        if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
+          return {
+            success: false, status: 'domain_not_allowed',
+            error: `Domain ${hostname} is outside this session's allowed domains: ${session.allowedDomains.join(', ')}`,
+          };
+        }
+      }
+      session.creatingTab = true;
+      const page = await session.context.newPage().finally(() => { session.creatingTab = false; });
+      const activate = options.activate !== false;
+      const tab = this.#registerTab(session, page, { activate });
+      if (url) await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      return {
+        tabId: tab.id, activeTabId: session.activeTabId, url: page.url(),
+        title: await page.title().catch(() => ''), tabs: await this.#tabList(session),
+      };
+    });
+  }
+
+  async switchTab(sessionId, tabRef) {
+    const session = this.#session(sessionId);
+    return this.#act(session, 'switch_tab', async () => {
+      const tabs = [...session.tabs.values()];
+      const tab = session.tabs.get(tabRef) || tabs[Number(tabRef)];
+      if (!tab) {
+        return { success: false, status: 'not_found', error: `No tab "${tabRef}". Call list_tabs to see tab ids and indexes.` };
+      }
+      this.#setActiveTab(session, tab.id);
+      return {
+        tabId: tab.id, activeTabId: session.activeTabId, url: tab.page.url(),
+        title: await tab.page.title().catch(() => ''), tabs: await this.#tabList(session),
+      };
+    });
+  }
+
+  async closeTab(sessionId, tabRef) {
+    const session = this.#session(sessionId);
+    return this.#act(session, 'close_tab', async () => {
+      const tabs = [...session.tabs.values()];
+      const tab = tabRef === undefined || tabRef === null
+        ? session.tabs.get(session.activeTabId)
+        : session.tabs.get(tabRef) || tabs[Number(tabRef)];
+      if (!tab) {
+        return { success: false, status: 'not_found', error: `No tab "${tabRef}". Call list_tabs to see tab ids and indexes.` };
+      }
+      if (session.tabs.size <= 1) {
+        return { success: false, status: 'last_tab', error: 'Cannot close the last tab; use close_session to end the session.' };
+      }
+      const wasActive = tab.id === session.activeTabId;
+      session.tabs.delete(tab.id);
+      await tab.page.close().catch(() => {});
+      if (wasActive) this.#setActiveTab(session, [...session.tabs.keys()].at(-1));
+      return {
+        closedTabId: tab.id, activeTabId: session.activeTabId,
+        url: session.page.url(), tabs: await this.#tabList(session),
+      };
+    });
+  }
+
+  /**
+   * Wait for dynamic content: an element name in the page map, visible
+   * text, or a URL substring. Polls until timeout; timeout is a normal
+   * failure result with a receipt, never a hang.
+   */
+  async waitFor(sessionId, criteria = {}) {
+    const session = this.#session(sessionId);
+    const name = criteria.name || '';
+    const text = criteria.text || '';
+    const urlPart = criteria.url || '';
+    const timeoutMs = Math.max(100, Math.min(60000, Number(criteria.timeoutMs ?? criteria.timeout_ms ?? 10000) || 10000));
+    return this.#act(session, 'wait_for', async () => {
+      if (!name && !text && !urlPart) {
+        return { success: false, status: 'invalid', error: 'wait_for needs one of: name, text, url.' };
+      }
+      const started = Date.now();
+      for (;;) {
+        let matched = null;
+        if (urlPart && session.page.url().includes(urlPart)) matched = { url: session.page.url() };
+        if (!matched && name) {
+          const el = await this.#findElement(session, name).catch(() => null);
+          if (el) matched = { element: el };
+        }
+        if (!matched && text) {
+          const body = await session.page.evaluate(() => document.body?.innerText || '').catch(() => '');
+          const at = body.toLowerCase().indexOf(String(text).toLowerCase());
+          if (at >= 0) matched = { text: body.slice(Math.max(0, at - 40), at + String(text).length + 40).trim() };
+        }
+        if (matched) return { found: true, waitedMs: Date.now() - started, ...matched };
+        if (Date.now() - started >= timeoutMs) {
+          return {
+            success: false, status: 'timeout', found: false, waitedMs: Date.now() - started,
+            error: `Timed out after ${timeoutMs}ms waiting for ${name ? `element "${name}"` : text ? `text "${text}"` : `URL containing "${urlPart}"`} on ${session.page.url()}.`,
+          };
+        }
+        await session.page.waitForTimeout(200).catch(() => {});
+      }
     });
   }
 
@@ -723,9 +1025,55 @@ export class Amivera {
     return { success: true, sessionId: session.id, closed: true, actionsUsed: session.actionsUsed, receipt };
   }
 
-  getReceipts(sessionId) {
-    const receipts = sessionId ? this.receipts.filter((r) => r.sessionId === sessionId) : this.receipts;
-    return { success: true, count: receipts.length, receipts };
+  getReceipts(sessionId, options = {}) {
+    let receipts = sessionId ? this.receipts.filter((r) => r.sessionId === sessionId) : [...this.receipts];
+    const total = receipts.length;
+    if (options.action) receipts = receipts.filter((r) => r.action === options.action);
+    if (options.status) receipts = receipts.filter((r) => r.status === options.status);
+    if (options.success !== undefined) receipts = receipts.filter((r) => r.success === Boolean(options.success));
+    const lastN = Number(options.lastN ?? options.last_n ?? 0);
+    if (lastN > 0) receipts = receipts.slice(-lastN);
+    return { success: true, count: receipts.length, total, receipts };
+  }
+
+  /** Summarize the most recent failed action and what to try next. */
+  async explainLastFailure(sessionId) {
+    const session = sessionId ? this.#session(sessionId) : null;
+    const pool = session ? this.receipts.filter((r) => r.sessionId === session.id) : this.receipts;
+    const failure = [...pool].reverse().find((r) => !r.success);
+    if (!failure) {
+      return { success: true, failure: null, summary: 'No failed actions in the receipt log yet.' };
+    }
+    const suggestions = {
+      not_found: 'Call get_page_map (try detail:"deep") to see current element names; the page may have changed or content may still be loading — wait_for can wait for it.',
+      blocked_domain: 'The target is outside allowed_domains. Open a session with that domain allowed, or stay on allowed pages.',
+      domain_not_allowed: 'Add the domain to allowed_domains in open_session, or choose an allowed URL.',
+      approval_required: 'A human must approve this irreversible action (approved=true in default mode, or npx amivera --approve <id> in strict mode).',
+      disabled: 'The element is disabled; complete earlier form steps or wait_for it to enable.',
+      timeout: 'Content did not appear in time. Check the URL, raise timeout_ms, or screenshot to see the page state.',
+      budget_exceeded: 'Open a new session or raise max_actions.',
+      too_large: 'Raise max_download_bytes in open_session if this download is expected.',
+      last_tab: 'Use close_session to end the session instead of closing the last tab.',
+    };
+    let page = null;
+    if (session) {
+      const map = await this.#map(session).catch(() => null);
+      page = {
+        url: session.page.url(),
+        title: await session.page.title().catch(() => ''),
+        activeTabId: session.activeTabId,
+        elementCount: map?.elements.length ?? null,
+        headings: (map?.elements || []).filter((e) => e.role === 'heading').slice(0, 5).map((e) => e.name),
+      };
+    }
+    return {
+      success: true,
+      failure,
+      summary: `${failure.action} failed with status "${failure.status}"${failure.error ? `: ${failure.error}` : ''}`,
+      suggestion: suggestions[failure.status] || 'Inspect the receipt diff and current page map, then retry or screenshot.',
+      page,
+      recentReceipts: pool.slice(-5),
+    };
   }
 }
 

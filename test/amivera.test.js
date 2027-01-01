@@ -178,10 +178,10 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.equal(init.result.serverInfo.name, 'amivera');
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 14, 'MCP tool count');
+    assert.equal(names.length, 21, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -292,7 +292,7 @@ test('page map: big pages truncate by priority and flag consent banners', async 
   await amivera.closeSession(id);
 });
 
-// --- Engine chooser (v0.5.2) ---
+// --- Engine chooser (v0.6.0) ---
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -373,7 +373,7 @@ test('get_engine / set_engine and per-session engine param', async () => {
   }
 });
 
-// --- Review fixes v0.5.2: allowlist everywhere + strict approval ---
+// --- Review fixes v0.6.0: allowlist everywhere + strict approval ---
 import { approvePending, listPendingApprovals } from '../src/approval.js';
 import { resolveStrictApproval } from '../src/config.js';
 
@@ -482,4 +482,151 @@ test('strict approval config resolution + CLI flags', async () => {
   assert.deepEqual(parseArgs(['--pending-approvals']), { command: 'pending-approvals' });
   assert.deepEqual(parseArgs(['--strict-approval']), { command: 'set-strict-approval', strict: true });
   assert.throws(() => approvePending('nope', env), /No pending approval/);
+});
+
+// --- Hard-sites pack v0.6.0 ---
+test('downloads: captured, saved, listed, receipted; size cap deletes oversized', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-dl-'));
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 20, downloadDir: dir });
+  const id = session.sessionId;
+  assert.equal(session.downloadDir, dir);
+  await amivera.navigate(id, site.url);
+  const clicked = await amivera.clickByName(id, 'Download report');
+  assert.equal(clicked.success, true);
+  assert.equal(clicked.downloads.length, 1);
+  assert.equal(clicked.downloads[0].filename, 'report.txt');
+  assert.ok(clicked.downloads[0].size > 0);
+  assert.match(fs.readFileSync(clicked.downloads[0].path, 'utf8'), /True friend/);
+  const listed = amivera.listDownloads(id);
+  assert.equal(listed.count, 1);
+  assert.equal(listed.downloads[0].status, 'ok');
+  assert.ok(amivera.getReceipts(id, { action: 'download' }).receipts.length >= 1);
+  await amivera.closeSession(id);
+
+  const capped = await amivera.openSession({
+    allowedDomains: ['127.0.0.1'], maxActions: 20, downloadDir: dir, maxDownloadBytes: 10,
+  });
+  await amivera.navigate(capped.sessionId, site.url);
+  const over = await amivera.clickByName(capped.sessionId, 'Download report');
+  assert.equal(over.downloads[0].status, 'too_large');
+  assert.equal(over.downloads[0].path, null);
+  await amivera.closeSession(capped.sessionId);
+});
+
+test('multi-tab: open, list, switch, close; popup becomes tab; allowlist per tab', async () => {
+  const id = await freshSession();
+  let tabs = await amivera.listTabs(id);
+  assert.equal(tabs.tabs.length, 1);
+  const opened = await amivera.openTab(id, `${site.url}about`);
+  assert.equal(opened.success, true);
+  assert.match(opened.title, /About Amivera/);
+  tabs = await amivera.listTabs(id);
+  assert.equal(tabs.tabs.length, 2);
+  assert.equal(tabs.tabs[1].active, true);
+  // Actions act on the active tab.
+  let map = await amivera.getPageMap(id);
+  assert.match(map.title, /About Amivera/);
+  const switched = await amivera.switchTab(id, 0);
+  assert.equal(switched.success, true);
+  map = await amivera.getPageMap(id);
+  assert.match(map.title, /Demo Garden/);
+  // Allowlist applies to new tabs too.
+  const blocked = await amivera.openTab(id, 'https://example.com/');
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.status, 'domain_not_allowed');
+  assert.equal((await amivera.listTabs(id)).tabs.length, 2);
+  // target=_blank to an allowed domain opens a tab instead of replacing.
+  const popup = await amivera.clickByName(id, 'About in new tab');
+  assert.equal(popup.success, true);
+  tabs = await amivera.listTabs(id);
+  assert.equal(tabs.tabs.length, 3);
+  assert.equal(tabs.tabs.at(-1).active, true);
+  const closed = await amivera.closeTab(id);
+  assert.equal(closed.success, true);
+  assert.equal((await amivera.listTabs(id)).tabs.length, 2);
+  await amivera.closeTab(id, 0);
+  const last = await amivera.closeTab(id, 0);
+  assert.equal(last.success, false);
+  assert.equal(last.status, 'last_tab');
+  await amivera.closeSession(id);
+});
+
+test('shadow DOM and iframes appear in page map and are clickable/fillable', async () => {
+  const id = await freshSession();
+  await amivera.navigate(id, `${site.url}hard`);
+  const map = await amivera.getPageMap(id);
+  const shadowBtn = map.elements.find((e) => e.name === 'Shadow action');
+  assert.equal(shadowBtn.origin.type, 'shadow');
+  const frameBtn = map.elements.find((e) => e.name === 'Frame action');
+  assert.equal(frameBtn.origin.type, 'iframe');
+  assert.equal(frameBtn.origin.crossOrigin, false);
+  const outside = map.elements.find((e) => e.role === 'frame' && e.name === 'Outside frame');
+  assert.equal(outside.crossOrigin, true);
+  assert.match(outside.note, /Cross-origin/);
+  assert.equal((await amivera.fillForm(id, { 'Shadow name': 'Nova' })).success, true);
+  assert.equal((await amivera.clickByName(id, 'Shadow action')).success, true);
+  assert.equal((await amivera.fillForm(id, { 'Frame name': 'Nova' })).success, true);
+  assert.equal((await amivera.clickByName(id, 'Frame action')).success, true);
+  const after = await amivera.getPageMap(id);
+  assert.ok(after.elements.some((e) => e.name === 'Shadow clicked'));
+  assert.ok(after.elements.some((e) => e.name === 'Frame clicked'));
+  await amivera.closeSession(id);
+});
+
+test('deeper maps: summary, deep, section filter, max_elements', async () => {
+  const id = await freshSession();
+  await amivera.navigate(id, `${site.url}hard`);
+  const summary = await amivera.getPageMap(id, { detail: 'summary', max_elements: 3 });
+  assert.equal(summary.detail, 'summary');
+  assert.equal(summary.elements.length, 3);
+  assert.ok(summary.elements.every((e) => !('href' in e) && !('rect' in e)));
+  const deep = await amivera.getPageMap(id, { detail: 'deep' });
+  const shadow = deep.elements.find((e) => e.name === 'Shadow action');
+  assert.ok(shadow.section);
+  assert.ok(shadow.rect.width > 0);
+  assert.equal(shadow.tag, 'button');
+  const section = await amivera.getPageMap(id, { section: 'Shadow section' });
+  assert.ok(section.matchedFound >= 2);
+  assert.ok(section.elements.some((e) => e.name === 'Shadow action'));
+  assert.ok(!section.elements.some((e) => e.name === 'Frame action'));
+  await amivera.closeSession(id);
+});
+
+test('wait_for finds dynamic content and times out honestly', async () => {
+  const id = await freshSession();
+  await amivera.navigate(id, `${site.url}hard`);
+  const found = await amivera.waitFor(id, { name: 'Delayed treasure', timeout_ms: 5000 });
+  assert.equal(found.success, true);
+  assert.equal(found.found, true);
+  assert.ok(found.waitedMs < 5000);
+  const byText = await amivera.waitFor(id, { text: 'Treasure arrived', timeout_ms: 2000 });
+  assert.equal(byText.success, true);
+  const byUrl = await amivera.waitFor(id, { url: '/hard', timeout_ms: 2000 });
+  assert.equal(byUrl.success, true);
+  const timeout = await amivera.waitFor(id, { name: 'No such element', timeout_ms: 400 });
+  assert.equal(timeout.success, false);
+  assert.equal(timeout.status, 'timeout');
+  assert.equal(timeout.receipt.status, 'timeout');
+  await amivera.closeSession(id);
+});
+
+test('receipt filters and explain_last_failure', async () => {
+  const id = await freshSession();
+  await amivera.clickByName(id, 'External example site'); // blocked_domain
+  await amivera.clickByName(id, 'Show greeting');
+  const last2 = amivera.getReceipts(id, { last_n: 2 });
+  assert.equal(last2.receipts.length, 2);
+  assert.ok(last2.total > 2);
+  const blocked = amivera.getReceipts(id, { status: 'blocked_domain' });
+  assert.ok(blocked.receipts.length >= 1);
+  assert.ok(blocked.receipts.every((r) => r.status === 'blocked_domain'));
+  const failures = amivera.getReceipts(id, { success: false });
+  assert.ok(failures.receipts.every((r) => !r.success));
+  const explained = await amivera.explainLastFailure(id);
+  assert.equal(explained.failure.status, 'blocked_domain');
+  assert.match(explained.summary, /blocked_domain/);
+  assert.match(explained.suggestion, /allowed_domains/);
+  assert.match(explained.page.url, /127\.0\.0\.1/);
+  assert.ok(explained.recentReceipts.length <= 5);
+  await amivera.closeSession(id);
 });
