@@ -7,7 +7,7 @@ Today is **Phase 1**.
 
 A private, local-first browser runtime for AI agents:
 
-- Real browsing engine (Firefox by default, Chromium fallback)
+- Real browsing engine (Firefox or Chromium/Chrome engine — saved user choice, v0.5.0)
 - MCP tools any model can call
 - Page maps with stable ids, actions by name, receipts for every step
 - Scoped, isolated sessions; approval gate for irreversible actions
