@@ -208,7 +208,9 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.match(init.result.instructions, /pageMapDiff/);
     assert.match(init.result.instructions, /focus/);
     assert.match(init.result.instructions, /preapprove/);
-    assert.equal(init.result.serverInfo.version, '1.1.0');
+    assert.match(init.result.instructions, /summary-sized/);
+    assert.match(init.result.instructions, /compact:true/);
+    assert.equal(init.result.serverInfo.version, '1.1.1');
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
     for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables', 'verify_receipts', 'export_receipts', 'replay_session', 'get_network_log', 'session_summary', 'pause_session', 'resume_session', 'list_saved_sessions', 'upload_file', 'scroll_until', 'get_dom_snapshot']) {
@@ -226,6 +228,37 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.ok(JSON.parse(map.result.content[0].text).elements.length > 3);
     const pending = await rpc('tools/call', { name: 'pending_approvals', arguments: {} });
     assert.equal(JSON.parse(pending.result.content[0].text).success, true);
+    // v1.1.1: failed run_steps over MCP is summary-sized, not full JSON.
+    const failed = await rpc('tools/call', { name: 'run_steps', arguments: {
+      session_id: session.sessionId,
+      steps: [
+        { action: 'navigate', url: site.url },
+        { action: 'wait', text: 'Text that is definitely not on this page', timeout_ms: 500 },
+        { action: 'extract' },
+      ],
+    } });
+    assert.equal(failed.result.isError, true);
+    const errText = failed.result.content[0].text;
+    const err = JSON.parse(errText);
+    assert.equal(err.success, false);
+    assert.equal(err.reason_code, 'wait_timeout');
+    assert.ok(err.explanation && err.next_step);
+    assert.equal(err.completed, 1);
+    assert.equal(err.total, 3);
+    assert.equal(err.stoppedAt, 1);
+    assert.equal(err.steps.length, 2);
+    assert.equal(err.steps[1].success, false);
+    assert.ok(err.receiptCount >= 2);
+    assert.match(err.headHash, /^[0-9a-f]{64}$/);
+    assert.equal(err.receipts, undefined, 'no full receipts in error payload');
+    assert.equal(err.results, undefined, 'no full step results in error payload');
+    assert.equal(err.pageMap, undefined);
+    assert.ok(errText.length < 3000, `error payload summary-sized, got ${errText.length} chars`);
+    // Full log still available via get_receipts.
+    const log = await rpc('tools/call', { name: 'get_receipts', arguments: { session_id: session.sessionId } });
+    const logData = JSON.parse(log.result.content[0].text);
+    assert.equal(logData.total, err.receiptCount);
+    assert.equal(logData.receipts.at(-1).hash, err.headHash);
     await rpc('tools/call', { name: 'close_session', arguments: { session_id: session.sessionId } });
   } finally {
     child.stdin.end();
@@ -931,6 +964,23 @@ test('extract_product / extract_article: normalized shapes with provenance', asy
   assert.equal(product.provenance.title.source, 'json-ld');
   assert.equal(product.data.author, null);
   assert.ok(product.missing.author);
+  // v1.1.1 token controls: fields selection + compact description.
+  assert.ok(product.data.description.length > 280, 'demo description is long');
+  const compact = await amivera.extractProduct(id, { include_map: false, compact: true, max_description_chars: 120 });
+  assert.equal(compact.compact, true);
+  assert.equal(compact.descriptionTruncated, true);
+  assert.equal(compact.descriptionLength, product.data.description.length);
+  assert.ok(compact.data.description.length <= 121);
+  assert.ok(compact.tokenEstimate < product.tokenEstimate);
+  const picked = await amivera.extractProduct(id, {
+    include_map: false, fields: ['title', 'price', 'bogus'],
+  });
+  assert.deepEqual(Object.keys(picked.data).sort(), ['bogus', 'price', 'title']);
+  assert.equal(picked.data.title, 'Amivera Lantern');
+  assert.equal(picked.data.bogus, null);
+  assert.equal(picked.missing.bogus, 'unknown_field');
+  assert.equal(picked.provenance.description, undefined);
+  assert.ok(picked.tokenEstimate < product.tokenEstimate);
 
   await amivera.navigate(id, `${site.url}article`);
   const article = await amivera.extractArticle(id, { include_map: false });
