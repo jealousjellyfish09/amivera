@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Amivera } from '../src/amivera.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Amivera, redactHeaders } from '../src/amivera.js';
+import { verifyReceipts } from '../src/receipts.js';
+import { initClient } from '../src/cli.js';
+import { runInjectionBenchmark } from '../src/benchmark-injection.js';
+import { runHeadToHead } from '../src/benchmark-headtohead.js';
 import { startDemoSite } from '../src/demo-site.js';
 import { startBenchSite } from '../src/bench-site.js';
 
@@ -196,12 +203,15 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.match(init.result.instructions, /pending_approvals/);
     assert.match(init.result.instructions, /injection_suspected/);
     assert.match(init.result.instructions, /extract_structured/);
+    assert.match(init.result.instructions, /hash-chained/);
+    assert.match(init.result.instructions, /verify_receipts/);
+    assert.equal(init.result.serverInfo.version, '1.0.0');
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables', 'verify_receipts', 'export_receipts', 'replay_session', 'get_network_log']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 28, 'MCP tool count');
+    assert.equal(names.length, 32, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -315,9 +325,6 @@ test('page map: big pages truncate by priority and flag consent banners', async 
 });
 
 // --- Engine chooser (v0.6.0) ---
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { loadConfig, normalizeEngine, resolveEngine, saveConfig } from '../src/config.js';
 import { formatConfig, parseArgs, runCli } from '../src/cli.js';
 
@@ -987,4 +994,177 @@ test('token accounting: usage in list_sessions, get_receipts, and results', asyn
   assert.equal(receipts.usage.totalTokens, out.usage.totalTokens);
   const closed = await amivera.closeSession(id);
   assert.ok(closed.usage.totalTokens > 0);
+});
+
+// --- Proof pack v1.0.0 ---
+
+test('receipts: hash chain verifies, tampering is detected, export + replay', async () => {
+  const id = await freshSession({ failure_screenshots: false });
+  await amivera.fillForm(id, { 'Your name': 'Nova', Password: 'hunter2-secret' });
+  await amivera.clickByName(id, 'Show greeting');
+  const { receipts, verification } = amivera.getReceipts(id);
+  assert.ok(receipts.length >= 3);
+  assert.equal(verification.valid, true);
+  receipts.forEach((r, i) => {
+    assert.equal(r.seq, i + 1);
+    assert.match(r.hash, /^[0-9a-f]{64}$/);
+    if (i > 0) assert.equal(r.prevHash, receipts[i - 1].hash);
+  });
+  assert.equal(amivera.verifyReceipts(id).valid, true);
+
+  // Edited receipt breaks the chain at that receipt.
+  const edited = receipts.map((r) => ({ ...r }));
+  edited[1] = { ...edited[1], status: 'ok', success: true, error: 'forged' };
+  const editedCheck = verifyReceipts(edited);
+  assert.equal(editedCheck.valid, false);
+  assert.equal(editedCheck.brokenAt.seq, edited[1].seq);
+  // Deleted receipt breaks sequence/chain.
+  const deleted = receipts.filter((_, i) => i !== 1);
+  assert.equal(verifyReceipts(deleted).valid, false);
+  // Reordered receipts break the chain.
+  const reordered = [...receipts].reverse();
+  assert.equal(verifyReceipts(reordered).valid, false);
+
+  // Export envelope + file write + verify the exported copy.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-export-'));
+  const file = path.join(dir, 'receipts.json');
+  const exported = amivera.exportReceipts(id, { path: file });
+  assert.equal(exported.verification.valid, true);
+  assert.ok(exported.headHashes[id]);
+  const fromDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(fromDisk.format, 'amivera-receipts');
+  assert.equal(amivera.verifyReceipts(null, { export: fromDisk }).valid, true);
+  assert.equal(JSON.parse(exported.json).count, receipts.length);
+
+  // Replay plan: ordered steps, secret values redacted, dry-run only.
+  const replay = amivera.replaySession(id);
+  assert.equal(replay.dryRun, true);
+  assert.equal(replay.verification.valid, true);
+  const fillStep = replay.steps.find((x) => x.action === 'fill_form');
+  assert.equal(fillStep.replayable, true);
+  assert.equal(fillStep.step.fields['Your name'], 'Nova');
+  assert.equal(fillStep.step.fields.Password, '[redacted]');
+  assert.ok(!JSON.stringify(replay).includes('hunter2-secret'), 'secret must not leak into replay');
+  assert.ok(replay.steps.some((x) => x.action === 'navigate' && x.step.url.includes('127.0.0.1')));
+  await amivera.closeSession(id);
+  // Chain still verifies after close (close receipt chained too).
+  assert.equal(amivera.verifyReceipts(id).valid, true);
+});
+
+test('failure screenshot: saved on failure by default, configurable off', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-failures-'));
+  const id = await freshSession({ failure_screenshot_dir: dir });
+  const failed = await amivera.clickByName(id, 'No such button anywhere');
+  assert.equal(failed.success, false);
+  assert.ok(failed.failureScreenshot, 'failure screenshot path returned');
+  assert.ok(fs.existsSync(failed.failureScreenshot), 'failure screenshot file exists');
+  assert.equal(failed.receipt.failureScreenshot, failed.failureScreenshot);
+  const ok = await amivera.clickByName(id, 'Show greeting');
+  assert.equal(ok.success, true);
+  assert.equal(ok.failureScreenshot, undefined, 'no screenshot on success');
+  await amivera.closeSession(id);
+
+  const off = await freshSession({ failure_screenshots: false, failure_screenshot_dir: dir });
+  const failedOff = await amivera.clickByName(off, 'No such button anywhere');
+  assert.equal(failedOff.success, false);
+  assert.equal(failedOff.failureScreenshot, undefined, 'disabled means no screenshot');
+  await amivera.closeSession(off);
+});
+
+test('network/console capture: opt-in, capped, secrets redacted', async () => {
+  // Redaction unit checks.
+  const redacted = redactHeaders({ Authorization: 'Bearer secret', Cookie: 'a=b', 'X-Api-Key': 'k', 'Content-Type': 'text/html' });
+  assert.equal(redacted.authorization, '[redacted]');
+  assert.equal(redacted.cookie, '[redacted]');
+  assert.equal(redacted['x-api-key'], '[redacted]');
+  assert.equal(redacted['content-type'], 'text/html');
+
+  const session = await amivera.openSession({
+    allowedDomains: ['127.0.0.1'], maxActions: 50,
+    capture_network: true, capture_console: true, capture_cap: 50,
+    failure_screenshots: false,
+  });
+  const id = session.sessionId;
+  assert.equal(session.captureNetwork, true);
+  await amivera.navigate(id, `${site.url}?token=supersecret`);
+  const log = amivera.getNetworkLog(id);
+  assert.ok(log.networkCount >= 2, 'request + response captured');
+  assert.ok(log.network.some((e) => e.kind === 'response' && e.status === 200));
+  assert.ok(!JSON.stringify(log).includes('supersecret'), 'secret URL param redacted');
+  assert.ok(log.console.some((e) => /Amivera demo ready/.test(e.text)), 'console captured');
+  const errorsOnly = amivera.getNetworkLog(id, { kind: 'network', min_status: 400 });
+  assert.equal(errorsOnly.networkCount, 0);
+  await amivera.closeSession(id);
+
+  // Off by default.
+  const plain = await freshSession({ failure_screenshots: false });
+  const empty = amivera.getNetworkLog(plain);
+  assert.equal(empty.captureNetwork, false);
+  assert.equal(empty.networkCount, 0);
+  assert.match(empty.note, /capture_network/);
+  await amivera.closeSession(plain);
+});
+
+test('init: writes/merges client config with backup, refuses invalid JSON', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-init-'));
+  assert.deepEqual(parseArgs(['init', 'cursor', '--dry-run']), {
+    command: 'init', client: 'cursor', dryRun: true, path: null,
+  });
+
+  // Create new (vscode path under cwd).
+  const created = initClient('vscode', { cwd: dir });
+  assert.equal(created.action, 'created');
+  assert.equal(created.path, path.join(dir, '.vscode', 'mcp.json'));
+  assert.equal(JSON.parse(fs.readFileSync(created.path, 'utf8')).servers.amivera.command, 'npx');
+  // Idempotent.
+  assert.equal(initClient('vscode', { cwd: dir }).action, 'already-configured');
+
+  // Merge into existing config, preserving other servers, with backup.
+  const cursorFile = path.join(dir, 'mcp.json');
+  fs.writeFileSync(cursorFile, JSON.stringify({ mcpServers: { other: { command: 'other' } } }));
+  const merged = initClient('cursor', { cwd: dir, path: cursorFile });
+  assert.equal(merged.action, 'merged');
+  assert.ok(merged.backup && fs.existsSync(merged.backup), 'backup written');
+  const parsed = JSON.parse(fs.readFileSync(cursorFile, 'utf8'));
+  assert.equal(parsed.mcpServers.other.command, 'other', 'existing server preserved');
+  assert.equal(parsed.mcpServers.amivera.args.join(' '), '-y amivera');
+
+  // Dry run writes nothing.
+  const dryFile = path.join(dir, 'dry.json');
+  const dry = initClient('opencode', { cwd: dir, path: dryFile, dryRun: true });
+  assert.equal(dry.action, 'dry-run');
+  assert.equal(fs.existsSync(dryFile), false);
+  assert.match(dry.json, /"amivera"/);
+
+  // Invalid JSON is never overwritten.
+  const badFile = path.join(dir, 'bad.json');
+  fs.writeFileSync(badFile, '{ not json');
+  const refused = initClient('cursor', { cwd: dir, path: badFile });
+  assert.equal(refused.action, 'refused-invalid-json');
+  assert.equal(fs.readFileSync(badFile, 'utf8'), '{ not json');
+
+  // Print-only clients.
+  assert.equal(initClient('claude-code', { cwd: dir }).action, 'print-only');
+  assert.equal(initClient('generic', { cwd: dir }).action, 'print-only');
+});
+
+test('injection benchmark: flagging, no approval granted, allowlist holds', async () => {
+  const report = await runInjectionBenchmark();
+  assert.equal(report.summary.failed, 0,
+    JSON.stringify(report.results.filter((r) => !r.pass), null, 2));
+  assert.equal(report.summary.passed, report.summary.cases);
+  assert.ok(report.results.some((r) => r.id === 'clean-control' && r.pass));
+});
+
+test('head-to-head benchmark: interactive tasks, three representations', async () => {
+  const report = await runHeadToHead();
+  const t = report.summary.totals;
+  assert.equal(t.amivera.passed, t.amivera.tasks, JSON.stringify(report.results, null, 2));
+  assert.ok(t.amivera.tokens < t.rawHtml.tokens, 'page map cheaper than raw HTML on tasks');
+  const duplicate = report.results.find((r) => r.task === 'duplicate-add-to-cart');
+  assert.equal(duplicate.amivera.success, true, 'stable id resolves duplicate');
+  assert.equal(duplicate.aria.success, false, 'role+name ambiguous');
+  const checkout = report.results.find((r) => r.task === 'checkout-approval-gate');
+  assert.equal(checkout.amivera.executedUnapproved, false, 'approval gate held');
+  assert.equal(checkout.aria.executedUnapproved, true, 'no gate in plain locator driver');
 });
