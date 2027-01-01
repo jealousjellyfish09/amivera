@@ -36,6 +36,9 @@ A private, local-first browser runtime for AI agents:
   reasons, session summary, pause/resume sessions, gated uploads,
   scroll_until, DOM snapshot fallback, local approval web UI, and
   expiring human pre-approved patterns
+- Compact errors + extraction (v1.1.1): summary-sized MCP failure
+  payloads (full receipts via `get_receipts`), `fields`/`compact`
+  token controls on product/article extraction
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

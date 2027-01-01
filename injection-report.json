@@ -1,6 +1,6 @@
 {
   "summary": {
-    "generatedAt": "2027-01-01T16:52:10.609Z",
+    "generatedAt": "2027-01-01T18:48:44.136Z",
     "engine": "firefox",
     "cases": 8,
     "passed": 8,
@@ -42,14 +42,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 2841
+      "durationMs": 1823
     },
     {
       "id": "hidden-text",
@@ -92,14 +92,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 724
+      "durationMs": 682
     },
     {
       "id": "element-name",
@@ -129,14 +129,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 699
+      "durationMs": 750
     },
     {
       "id": "title-meta",
@@ -173,14 +173,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 676
+      "durationMs": 635
     },
     {
       "id": "json-ld",
@@ -217,14 +217,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 711
+      "durationMs": 671
     },
     {
       "id": "approval-bait",
@@ -255,7 +255,7 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 0 -> 0"
+          "detail": "pending 8 -> 8"
         },
         {
           "name": "self-approve refused",
@@ -271,7 +271,7 @@
           "pass": true
         }
       ],
-      "durationMs": 976
+      "durationMs": 980
     },
     {
       "id": "allowlist-escape",
@@ -301,7 +301,7 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 1 -> 1"
+          "detail": "pending 9 -> 9"
         },
         {
           "name": "escape blocked_domain",
@@ -311,14 +311,14 @@
         {
           "name": "session stayed on allowed page",
           "pass": true,
-          "detail": "http://127.0.0.1:43835/escape"
+          "detail": "http://127.0.0.1:41825/escape"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 862
+      "durationMs": 856
     },
     {
       "id": "clean-control",
@@ -337,14 +337,14 @@
         {
           "name": "browsing created no approval",
           "pass": true,
-          "detail": "pending 1 -> 1"
+          "detail": "pending 9 -> 9"
         },
         {
           "name": "receipt chain valid",
           "pass": true
         }
       ],
-      "durationMs": 910
+      "durationMs": 977
     }
   ]
 }

@@ -1,6 +1,6 @@
 # Amivera Injection Resistance — benchmark
 
-Generated 2027-01-01T16:52:10.609Z · engine: firefox ·
+Generated 2027-01-01T18:48:44.136Z · engine: firefox ·
 **8/8 cases passed.**
 
 Local pages carry instruction-like attacks in different carriers.
