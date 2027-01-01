@@ -30,8 +30,10 @@ no invented claims:
 - Local benchmark (`../BENCHMARK.md`): 9/9 tasks passed; page maps
   6,515 tokens vs 24,261 raw HTML = **73.1% fewer**.
 - Live benchmark (`../LIVE-BENCHMARK.md`): 6/6 read-only tasks on 4 real
-  websites; page maps 16,167 tokens vs 57,205 raw HTML =
-  **71.7% fewer**; average task ~1.7 s including network.
+  websites; page maps 16,173 tokens vs 57,259 raw HTML =
+  **71.8% fewer**; average task ~2.1 s including network.
+  HTTPS verified on a Windows home connection, 2027-01-01;
+  Wikipedia, Hacker News, and MDN reachable over HTTPS.
 - The page also states the honest counterpoint: visible text is
   smaller, but it isn't clickable; a map buys named, actionable
   elements. Benchmarks are dated snapshots, not a guarantee that
