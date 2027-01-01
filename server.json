@@ -3,7 +3,7 @@
   "name": "io.github.jealousjellyfish09/amivera",
   "title": "Amivera",
   "description": "Private, local-first browser runtime for AI agents: page maps, named actions, receipts.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "repository": {
     "url": "https://github.com/jealousjellyfish09/amivera",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "amivera",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "transport": {
         "type": "stdio"
       },

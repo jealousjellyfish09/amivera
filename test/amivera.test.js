@@ -292,7 +292,7 @@ test('page map: big pages truncate by priority and flag consent banners', async 
   await amivera.closeSession(id);
 });
 
-// --- Engine chooser (v0.5.1) ---
+// --- Engine chooser (v0.5.2) ---
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -373,7 +373,7 @@ test('get_engine / set_engine and per-session engine param', async () => {
   }
 });
 
-// --- Review fixes v0.5.1: allowlist everywhere + strict approval ---
+// --- Review fixes v0.5.2: allowlist everywhere + strict approval ---
 import { approvePending, listPendingApprovals } from '../src/approval.js';
 import { resolveStrictApproval } from '../src/config.js';
 
