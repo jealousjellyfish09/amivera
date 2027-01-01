@@ -3,7 +3,7 @@
   "name": "io.github.jealousjellyfish09/amivera",
   "title": "Amivera",
   "description": "Private, local-first browser runtime for AI agents: page maps, named actions, receipts.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "repository": {
     "url": "https://github.com/jealousjellyfish09/amivera",
     "source": "github"
@@ -14,14 +14,14 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "amivera",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "AMIVERA_ENGINE",
-          "description": "Browser engine: firefox (default) or chromium.",
+          "description": "Browser engine: firefox (recommended) or chromium (Chrome engine). Overrides saved choice (~/.amivera/config.json).",
           "isRequired": false,
           "format": "string",
           "default": "firefox",

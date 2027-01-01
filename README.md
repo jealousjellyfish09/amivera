@@ -26,8 +26,9 @@ receipt for every action. No account. No telemetry.
 
 ## What it does
 
-- Real browsing engine: **Firefox by default**, **Chromium fallback** when a
-  site needs it or Firefox is not installed. Engine is configurable.
+- Real browsing engine, **your choice**: **Firefox** (recommended —
+  independent, privacy-first) or **Chromium (Chrome engine)** for sites that
+  work best in Chrome. Pick once, Amivera remembers.
 - **MCP server** (stdio) so any AI client can call Amivera as tools.
 - **Page maps**: headings and interactive elements with stable ids and
   accessible names, compact JSON, with a token estimate.
@@ -82,11 +83,28 @@ and run the same commands in its terminal. If PowerShell says running
 scripts is disabled (`npm.ps1 cannot be loaded`), use `npm.cmd` /
 `npx.cmd` instead of `npm` / `npx` — same tools, no settings change.
 
-To force Chromium instead of Firefox:
+## Choose your engine: Firefox or Chromium
 
-```powershell
-$env:AMIVERA_ENGINE = "chromium"; npm.cmd run demo
+When you open Amivera, the engine is your choice — not ours:
+
+```bash
+npx amivera --choose-engine     # interactive: 1 Firefox, 2 Chromium
+npx amivera --engine chromium   # set + save directly (or firefox)
+npx amivera --show-config       # see current choice and where it came from
 ```
+
+- **Firefox** — recommended. Independent engine, privacy-first, not
+  controlled by Google.
+- **Chromium (Chrome engine)** — Chrome-compatible, for sites that work
+  best in Chrome. Honest wording: this is Chromium, not Google Chrome
+  itself.
+
+Your choice is saved in `~/.amivera/config.json` and used for new
+sessions. First run of the demo in a terminal asks you to choose.
+Resolution order: `open_session` engine parameter > `AMIVERA_ENGINE` env >
+saved choice > Firefox default. One-time download for the engine you pick:
+`npx playwright install firefox` or `npx playwright install chromium`.
+On Windows PowerShell use `npx.cmd` if scripts are disabled.
 
 ## Measured, not promised
 
@@ -112,7 +130,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.4.1). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.5.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -159,7 +177,7 @@ Start the server with `npm run mcp`, or point your MCP client at it
 
 | Tool | What it does |
 | --- | --- |
-| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`. |
+| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`). |
 | `navigate` | Go to a URL. Returns a receipt with diff. |
 | `get_page_map` | Structured elements with stable ids/names + token estimate. |
 | `click_by_name` | Click by accessible name. Approval gate for irreversible actions. |
@@ -170,6 +188,8 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `close_session` | Close and delete session storage. |
 | `get_receipts` | Audit log of every action. |
 | `list_sessions` | Open sessions and engine in use. |
+| `get_engine` | Current engine choice, its source, and available choices. |
+| `set_engine` | Set + save engine (`firefox`/`chromium`) for new sessions. |
 
 ## Architecture
 
@@ -178,6 +198,8 @@ src/
   amivera.js            Core runtime: engines, sessions, budgets, approval gate, receipts
   page-map.js           In-page extraction of stable, named elements
   mcp-server.js         MCP stdio server (JSON-RPC), no framework
+  config.js             Saved engine choice (~/.amivera/config.json) + resolution
+  cli.js                --choose-engine / --engine / --show-config flags
   demo-site.js / demo.js        Local demo site + full agent task demo
   bench-site.js         Local benchmark site (shop, search, signup, article,
                         table, modal, pagination, checkout)

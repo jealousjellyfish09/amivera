@@ -178,9 +178,12 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.equal(init.result.serverInfo.name, 'amivera');
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
+    assert.equal(names.length, 14, 'MCP tool count');
+    const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
+    assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
     const session = JSON.parse(opened.result.content[0].text);
     assert.ok(session.sessionId);
@@ -287,4 +290,85 @@ test('page map: big pages truncate by priority and flag consent banners', async 
   const accept = map.elements.find((e) => e.name === 'Accept cookies');
   assert.equal(accept?.consentBanner, true, 'consent controls are flagged, never auto-clicked');
   await amivera.closeSession(id);
+});
+
+// --- Engine chooser (v0.5.0) ---
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig, normalizeEngine, resolveEngine, saveConfig } from '../src/config.js';
+import { formatConfig, parseArgs, runCli } from '../src/cli.js';
+
+function tempConfigEnv(extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-test-'));
+  return { AMIVERA_CONFIG_PATH: path.join(dir, 'config.json'), ...extra };
+}
+
+test('engine resolution order: param > env > saved config > firefox default', () => {
+  const env = tempConfigEnv();
+  assert.deepEqual(resolveEngine({ env }), { engine: 'firefox', source: 'default' });
+  saveConfig({ engine: 'chromium' }, env);
+  assert.deepEqual(resolveEngine({ env }), { engine: 'chromium', source: 'config' });
+  assert.deepEqual(resolveEngine({ env: { ...env, AMIVERA_ENGINE: 'firefox' } }), { engine: 'firefox', source: 'env' });
+  assert.deepEqual(
+    resolveEngine({ param: 'chromium', env: { ...env, AMIVERA_ENGINE: 'firefox' } }),
+    { engine: 'chromium', source: 'param' },
+  );
+  assert.equal(normalizeEngine('chrome'), 'chromium', 'chrome is a friendly alias');
+  assert.throws(() => normalizeEngine('safari'), /Unknown engine/);
+  assert.equal(loadConfig(env).engine, 'chromium');
+});
+
+test('CLI: parse args, --engine saves, --show-config reports, no args = MCP', async () => {
+  assert.deepEqual(parseArgs([]), { command: 'mcp' });
+  assert.deepEqual(parseArgs(['--choose-engine']), { command: 'choose-engine' });
+  assert.deepEqual(parseArgs(['--engine', 'chrome']), { command: 'set-engine', engine: 'chromium' });
+  assert.throws(() => parseArgs(['--engine']), /Usage/);
+  assert.throws(() => parseArgs(['--bogus']), /Unknown argument/);
+
+  const env = tempConfigEnv();
+  let out = '';
+  const output = { write: (t) => { out += t; } };
+  await runCli(['--engine', 'chromium'], { env, output });
+  assert.match(out, /Saved engine: Chromium \(Chrome engine\)/);
+  assert.equal(loadConfig(env).engine, 'chromium');
+  out = '';
+  await runCli(['--show-config'], { env, output });
+  assert.match(out, /Engine: Chromium \(Chrome engine\) \(chromium\)/);
+  assert.match(out, /Source: config/);
+  assert.match(formatConfig({ ...env, AMIVERA_ENGINE: 'firefox' }), /Source: env/);
+  // Non-interactive chooser must refuse, not hang.
+  await assert.rejects(
+    runCli(['--choose-engine'], { env, output, input: { isTTY: false } }),
+    /interactive terminal/,
+  );
+});
+
+test('get_engine / set_engine and per-session engine param', async () => {
+  const before_ = amivera.getEngine();
+  assert.ok(['firefox', 'chromium'].includes(before_.engine));
+  assert.equal(before_.available.length, 2);
+  assert.match(before_.available[1].label, /Chromium \(Chrome engine\)/);
+
+  const original = process.env.AMIVERA_CONFIG_PATH;
+  const env = tempConfigEnv();
+  process.env.AMIVERA_CONFIG_PATH = env.AMIVERA_CONFIG_PATH;
+  try {
+    const set = amivera.setEngine('chromium');
+    assert.equal(set.success, true);
+    assert.equal(loadConfig().engine, 'chromium', 'choice is saved to config file');
+    assert.equal(amivera.getEngine().engine, 'chromium');
+    assert.equal(amivera.getEngine().source, 'config');
+    // Per-session param wins for that session (requestedEngine records it;
+    // actual engine may fall back if that browser is not downloaded).
+    const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], engine: 'firefox' });
+    assert.equal(session.requestedEngine, 'firefox');
+    assert.equal(session.engineSource, 'param');
+    await amivera.closeSession(session.sessionId);
+  } finally {
+    if (original === undefined) delete process.env.AMIVERA_CONFIG_PATH;
+    else process.env.AMIVERA_CONFIG_PATH = original;
+    amivera.requestedEngine = before_.engine;
+    amivera.engineSource = before_.source;
+  }
 });

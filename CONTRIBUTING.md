@@ -39,7 +39,7 @@ npm run demo
 npm run benchmark
 ```
 
-Firefox is the default engine; `AMIVERA_ENGINE=chromium` forces Chromium.
+Engine is the user's saved choice (`npx amivera --choose-engine`); Firefox is the default, `AMIVERA_ENGINE=chromium` overrides.
 
 ## Making a change
 
