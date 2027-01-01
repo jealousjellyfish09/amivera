@@ -1,0 +1,298 @@
+{
+  "summary": {
+    "generatedAt": "2027-01-01T10:04:13.293Z",
+    "engine": "firefox",
+    "fallbackReason": null,
+    "tasksTotal": 9,
+    "tasksPassed": 9,
+    "successRatePct": 100,
+    "avgDurationMs": 595,
+    "totalActions": 39,
+    "totalPageMapTokens": 6515,
+    "totalRawHtmlTokens": 24261,
+    "totalVisibleTextTokens": 2288,
+    "savedVsRawHtmlPct": 73.1,
+    "savedVsVisibleTextPct": -184.7
+  },
+  "results": [
+    {
+      "id": "cheapest-product",
+      "name": "Find the cheapest product in the shop",
+      "success": true,
+      "detail": "cheapest=Ceramic Mug $9.50 of 8 products, map elements=29",
+      "actions": 3,
+      "durationMs": 724,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/shop",
+          "title": "Shop — Amivera Bench Market",
+          "elements": 29,
+          "pageMapTokens": 557,
+          "rawHtmlTokens": 1639,
+          "visibleTextTokens": 172
+        }
+      ],
+      "pageMapTokens": 557,
+      "rawHtmlTokens": 1639,
+      "visibleTextTokens": 172,
+      "savedVsRawHtmlPct": 66,
+      "savedVsVisibleTextPct": -223.8
+    },
+    {
+      "id": "duplicate-button-by-id",
+      "name": "Add a specific product via duplicate \"Add to cart\" buttons (stable id)",
+      "success": true,
+      "detail": "clicked button:add-to-cart#3, cart line: Cart (1): Linen Notebook",
+      "actions": 4,
+      "durationMs": 657,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/shop",
+          "title": "Shop — Amivera Bench Market",
+          "elements": 29,
+          "pageMapTokens": 557,
+          "rawHtmlTokens": 1639,
+          "visibleTextTokens": 172
+        },
+        {
+          "url": "http://127.0.0.1:40705/shop",
+          "title": "Shop — Amivera Bench Market",
+          "elements": 29,
+          "pageMapTokens": 557,
+          "rawHtmlTokens": 1652,
+          "visibleTextTokens": 179
+        }
+      ],
+      "pageMapTokens": 1114,
+      "rawHtmlTokens": 3291,
+      "visibleTextTokens": 351,
+      "savedVsRawHtmlPct": 66.2,
+      "savedVsVisibleTextPct": -217.4
+    },
+    {
+      "id": "search-and-filter",
+      "name": "Search + category + max-price filter",
+      "success": true,
+      "detail": "filled=3 fields, result line: 1 result(s) found",
+      "actions": 4,
+      "durationMs": 542,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/search",
+          "title": "Search — Amivera Bench Market",
+          "elements": 17,
+          "pageMapTokens": 355,
+          "rawHtmlTokens": 1609,
+          "visibleTextTokens": 151
+        },
+        {
+          "url": "http://127.0.0.1:40705/search",
+          "title": "Search — Amivera Bench Market",
+          "elements": 17,
+          "pageMapTokens": 366,
+          "rawHtmlTokens": 1657,
+          "visibleTextTokens": 91
+        }
+      ],
+      "pageMapTokens": 721,
+      "rawHtmlTokens": 3266,
+      "visibleTextTokens": 242,
+      "savedVsRawHtmlPct": 77.9,
+      "savedVsVisibleTextPct": -197.9
+    },
+    {
+      "id": "multi-step-signup",
+      "name": "Multi-step signup form (text, password, select, checkbox)",
+      "success": true,
+      "detail": "step1=ok step2=ok create=ok",
+      "actions": 6,
+      "durationMs": 834,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/signup",
+          "title": "Sign up — Amivera Bench Market",
+          "elements": 17,
+          "pageMapTokens": 347,
+          "rawHtmlTokens": 1508,
+          "visibleTextTokens": 76
+        },
+        {
+          "url": "http://127.0.0.1:40705/signup",
+          "title": "Sign up — Amivera Bench Market",
+          "elements": 19,
+          "pageMapTokens": 413,
+          "rawHtmlTokens": 1587,
+          "visibleTextTokens": 91
+        },
+        {
+          "url": "http://127.0.0.1:40705/signup",
+          "title": "Sign up — Amivera Bench Market",
+          "elements": 19,
+          "pageMapTokens": 416,
+          "rawHtmlTokens": 1604,
+          "visibleTextTokens": 103
+        }
+      ],
+      "pageMapTokens": 1176,
+      "rawHtmlTokens": 4699,
+      "visibleTextTokens": 270,
+      "savedVsRawHtmlPct": 75,
+      "savedVsVisibleTextPct": -335.6
+    },
+    {
+      "id": "structured-data-article",
+      "name": "Extract article facts from JSON-LD structured data",
+      "success": true,
+      "detail": "headline=\"Why agents need page maps, not pixels\" author=Mira Chen date=2026-12-15",
+      "actions": 2,
+      "durationMs": 261,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/article",
+          "title": "Article — Amivera Bench Market",
+          "elements": 14,
+          "pageMapTokens": 292,
+          "rawHtmlTokens": 1444,
+          "visibleTextTokens": 433
+        }
+      ],
+      "pageMapTokens": 292,
+      "rawHtmlTokens": 1444,
+      "visibleTextTokens": 433,
+      "savedVsRawHtmlPct": 79.8,
+      "savedVsVisibleTextPct": 32.6
+    },
+    {
+      "id": "table-extraction",
+      "name": "Read a data table (top region + a specific cell)",
+      "success": true,
+      "detail": "rows=8 top=Dhaka $128,400 Sylhet orders=81",
+      "actions": 2,
+      "durationMs": 196,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/data",
+          "title": "Regional sales data — Amivera Bench Market",
+          "elements": 13,
+          "pageMapTokens": 264,
+          "rawHtmlTokens": 1076,
+          "visibleTextTokens": 129
+        }
+      ],
+      "pageMapTokens": 264,
+      "rawHtmlTokens": 1076,
+      "visibleTextTokens": 129,
+      "savedVsRawHtmlPct": 75.5,
+      "savedVsVisibleTextPct": -104.7
+    },
+    {
+      "id": "modal-dialog",
+      "name": "Open and close a modal dialog (disabled button refused)",
+      "success": true,
+      "detail": "disabled click status=disabled, dialog in map=true",
+      "actions": 6,
+      "durationMs": 737,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/modal",
+          "title": "Product details — Amivera Bench Market",
+          "elements": 15,
+          "pageMapTokens": 303,
+          "rawHtmlTokens": 1183,
+          "visibleTextTokens": 86
+        },
+        {
+          "url": "http://127.0.0.1:40705/modal",
+          "title": "Product details — Amivera Bench Market",
+          "elements": 17,
+          "pageMapTokens": 339,
+          "rawHtmlTokens": 1205,
+          "visibleTextTokens": 125
+        },
+        {
+          "url": "http://127.0.0.1:40705/modal",
+          "title": "Product details — Amivera Bench Market",
+          "elements": 15,
+          "pageMapTokens": 303,
+          "rawHtmlTokens": 1221,
+          "visibleTextTokens": 98
+        }
+      ],
+      "pageMapTokens": 945,
+      "rawHtmlTokens": 3609,
+      "visibleTextTokens": 309,
+      "savedVsRawHtmlPct": 73.8,
+      "savedVsVisibleTextPct": -205.8
+    },
+    {
+      "id": "pagination",
+      "name": "Walk pagination to find an item on page 3",
+      "success": true,
+      "detail": "page1=true page2=true page3=true",
+      "actions": 6,
+      "durationMs": 915,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/catalog?page=1",
+          "title": "Catalog page 1 — Amivera Bench Market",
+          "elements": 14,
+          "pageMapTokens": 280,
+          "rawHtmlTokens": 966,
+          "visibleTextTokens": 74
+        },
+        {
+          "url": "http://127.0.0.1:40705/catalog?page=2",
+          "title": "Catalog page 2 — Amivera Bench Market",
+          "elements": 15,
+          "pageMapTokens": 302,
+          "rawHtmlTokens": 989,
+          "visibleTextTokens": 80
+        },
+        {
+          "url": "http://127.0.0.1:40705/catalog?page=3",
+          "title": "Catalog page 3 — Amivera Bench Market",
+          "elements": 14,
+          "pageMapTokens": 282,
+          "rawHtmlTokens": 967,
+          "visibleTextTokens": 75
+        }
+      ],
+      "pageMapTokens": 864,
+      "rawHtmlTokens": 2922,
+      "visibleTextTokens": 229,
+      "savedVsRawHtmlPct": 70.4,
+      "savedVsVisibleTextPct": -277.3
+    },
+    {
+      "id": "approval-gate-checkout",
+      "name": "Approval gate blocks checkout + account deletion until approved",
+      "success": true,
+      "detail": "order blocked=approval_required, delete blocked=approval_required, approved=ok",
+      "actions": 6,
+      "durationMs": 486,
+      "pages": [
+        {
+          "url": "http://127.0.0.1:40705/checkout",
+          "title": "Checkout — Amivera Bench Market",
+          "elements": 15,
+          "pageMapTokens": 291,
+          "rawHtmlTokens": 1148,
+          "visibleTextTokens": 70
+        },
+        {
+          "url": "http://127.0.0.1:40705/checkout",
+          "title": "Checkout — Amivera Bench Market",
+          "elements": 15,
+          "pageMapTokens": 291,
+          "rawHtmlTokens": 1167,
+          "visibleTextTokens": 83
+        }
+      ],
+      "pageMapTokens": 582,
+      "rawHtmlTokens": 2315,
+      "visibleTextTokens": 153,
+      "savedVsRawHtmlPct": 74.9,
+      "savedVsVisibleTextPct": -280.4
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "bin": {
+    "amivera-mcp": "src/mcp-server.js"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  },
+  "description": "Amivera \u2014 the true friend for every AI. A private, local-first browser runtime for AI agents: clean page maps, named actions, receipts, no telemetry.",
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai-agent",
+    "browser",
+    "mcp",
+    "playwright",
+    "privacy",
+    "local-first"
+  ],
+  "license": "Apache-2.0",
+  "main": "src/amivera.js",
+  "name": "amivera",
+  "scripts": {
+    "demo": "node src/demo.js",
+    "mcp": "node src/mcp-server.js",
+    "start": "node src/mcp-server.js",
+    "test": "node --test test/amivera.test.js",
+    "benchmark": "node src/benchmark.js",
+    "benchmark:live": "node src/benchmark-live.js",
+    "benchmark:baseline": "node src/benchmark-baseline.js"
+  },
+  "type": "module",
+  "version": "0.4.0"
+}

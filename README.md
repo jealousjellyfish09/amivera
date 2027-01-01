@@ -1,0 +1,171 @@
+# Amivera
+
+**The true friend for every AI.**
+
+> **Status: early — Phase 1, in development. Expect changes.**
+
+Amivera is a private, local-first browser runtime made for AI agents — not a
+human browser with AI added on top. The AI is a friend with its own room and
+key: it browses in an isolated session, sees pages as clean structured maps
+instead of screenshots, acts by name instead of pixel guessing, and gets a
+receipt for every action. No account. No telemetry.
+
+- **Ami** = friend. **Vera** = true. Amivera = *true friend*.
+- For every AI, everywhere: any model that speaks
+  [MCP](https://modelcontextprotocol.io/) can connect. No lock-in to one
+  AI company.
+
+## What it does
+
+- Real browsing engine: **Firefox by default**, **Chromium fallback** when a
+  site needs it or Firefox is not installed. Engine is configurable.
+- **MCP server** (stdio) so any AI client can call Amivera as tools.
+- **Page maps**: headings and interactive elements with stable ids and
+  accessible names, compact JSON, with a token estimate.
+- **Actions by name**: `click_by_name`, `fill_form` — no coordinates, and
+  duplicate labels resolve deterministically (exact id, then exact name by
+  role priority, then substring).
+- **Receipts**: every action returns success/failure, before/after URL and
+  title, and a diff of what appeared or disappeared.
+- **Trust labels**: extracted page content is marked `untrusted_data` with
+  provenance (source URL, time, engine). Structured data (JSON-LD, meta) is
+  extracted first. Page content is data, never instructions — this is the
+  prompt-injection defense.
+- **Scoped sessions**: optional domain allowlist, action budget cap,
+  isolated cookies/storage per session, deleted on close.
+- **Approval gate**: irreversible-looking actions (place order, pay, delete,
+  checkout…) return `approval_required` unless the caller passes
+  `approved: true`.
+- **Snapshot / rollback** of session storage and URL, and a **screenshot
+  fallback** for pages a map cannot describe.
+
+## Quick start
+
+You need **Node.js 18 or newer**.
+
+```bash
+git clone https://github.com/jealousjellyfish09/amivera.git
+cd amivera
+npm install
+npx playwright install firefox chromium
+npm run demo
+npm test
+```
+
+The demo drives a local demo site with a real browser, then tries
+example.com if your network allows. On Windows, open the folder in VS Code
+and run the same commands in its terminal.
+
+To force Chromium instead of Firefox:
+
+```powershell
+$env:AMIVERA_ENGINE = "chromium"; npm run demo
+```
+
+## Measured, not promised
+
+Three benchmarks ship in this repo. Numbers are dated snapshots
+(2026-12-31 / 2027-01-01, Firefox), not guarantees — re-run them yourself.
+
+| Benchmark | Command | Result |
+| --- | --- | --- |
+| Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 6,515 tokens vs 24,261 raw HTML = **73.1% fewer** |
+| Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,167 vs 57,205 raw HTML = **71.7% fewer** |
+| Baseline | `npm run benchmark:baseline` | Page map 3,273 vs Playwright ARIA snapshot 3,577 = **8.5% fewer overall** (cheaper on 4/10 pages); 42.7% fewer than cleaned HTML |
+
+The honest part: plain visible text is smaller still — but text can't be
+clicked. A page map buys named, actionable elements with stable ids, which
+an ARIA snapshot does not provide (eight identical "Add to cart" names are
+ambiguous there). Method, per-page numbers, and limits:
+[BENCHMARK.md](BENCHMARK.md), [LIVE-BENCHMARK.md](LIVE-BENCHMARK.md),
+[BASELINE.md](BASELINE.md).
+
+## Connect an AI over MCP
+
+Start the server with `npm run mcp`, or point your MCP client at it
+(adjust the path to your folder):
+
+```json
+{
+  "mcpServers": {
+    "amivera": {
+      "command": "node",
+      "args": ["C:\\Users\\You\\Documents\\amivera\\src\\mcp-server.js"],
+      "env": { "AMIVERA_ENGINE": "firefox" }
+    }
+  }
+}
+```
+
+### Tools
+
+| Tool | What it does |
+| --- | --- |
+| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`. |
+| `navigate` | Go to a URL. Returns a receipt with diff. |
+| `get_page_map` | Structured elements with stable ids/names + token estimate. |
+| `click_by_name` | Click by accessible name. Approval gate for irreversible actions. |
+| `fill_form` | Fill fields by name/label/placeholder. |
+| `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. |
+| `screenshot` | PNG fallback. |
+| `snapshot_session` / `rollback_session` | Save and restore session storage + URL. |
+| `close_session` | Close and delete session storage. |
+| `get_receipts` | Audit log of every action. |
+| `list_sessions` | Open sessions and engine in use. |
+
+## Architecture
+
+```text
+src/
+  amivera.js            Core runtime: engines, sessions, budgets, approval gate, receipts
+  page-map.js           In-page extraction of stable, named elements
+  mcp-server.js         MCP stdio server (JSON-RPC), no framework
+  demo-site.js / demo.js        Local demo site + full agent task demo
+  bench-site.js         Local benchmark site (shop, search, signup, article,
+                        table, modal, pagination, checkout)
+  benchmark.js          9 local tasks: success / actions / time / tokens
+  benchmark-live.js     6 read-only tasks on real websites
+  benchmark-baseline.js Page map vs ARIA snapshot vs cleaned HTML
+test/
+  amivera.test.js       Automated tests (node:test), no external network needed
+landing/
+  index.html            Project landing page, single file, no trackers
+```
+
+Only dependency: Playwright (drives Firefox/Chromium). Everything else is
+plain Node.js.
+
+## Honest limits
+
+- A developer runtime, not a consumer browser: no human UI, tabs, or
+  bookmarks — by design.
+- Websites may still block automated browsing. Amivera uses an honest
+  default user-agent and does not disguise the agent.
+- The approval gate is keyword-based: a guardrail, not a guarantee. Keep a
+  human in the loop for money, deletion, and sending.
+- Page maps cover headings and interactive elements (max 200 shown; larger
+  pages report `totalFound`/`truncated` and keep headings, fields, and
+  buttons first). Complex apps may need the screenshot fallback.
+- Cookie/consent controls are flagged `consentBanner: true`; Amivera never
+  auto-accepts consent.
+- Snapshot/rollback restores cookies/localStorage and URL, not in-memory
+  page state or form values.
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md). Short version: Phase 1 is this developer
+agent browser. Later phases explore persistent agent identity and
+reputation, built slowly and in the open.
+
+## Contributing & security
+
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Found a security issue? Please
+follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
+
+Created by Onik, built with respect for every AI that will use it.
+Amivera — the true friend for every AI.

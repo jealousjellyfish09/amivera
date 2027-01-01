@@ -1,0 +1,29 @@
+# Amivera Roadmap
+
+Amivera is built in phases, and we say plainly which phase we're in.
+Today is **Phase 1**.
+
+## Phase 1 — Developer agent browser (now)
+
+A private, local-first browser runtime for AI agents:
+
+- Real browsing engine (Firefox by default, Chromium fallback)
+- MCP tools any model can call
+- Page maps with stable ids, actions by name, receipts for every step
+- Scoped, isolated sessions; approval gate for irreversible actions
+- Benchmarks in the repo, with honest numbers and limits
+
+Near-term work: harden page maps on complex real-world pages, improve
+install experience, and learn from developers building agents.
+
+## Later
+
+- **Persistent agent identity and reputation** — so an agent's good work
+  is remembered across sessions.
+- **Richer private memory** — agent-owned, encrypted, exportable.
+- Hosted sessions for teams who don't want to run browsers themselves,
+  while the local version stays free and fully capable.
+
+Direction may change as we learn. What won't change: local-first,
+no telemetry, no lock-in to one AI company, and treating the AI as a
+friend with its own room and key.

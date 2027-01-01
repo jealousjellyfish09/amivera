@@ -1,0 +1,215 @@
+{
+  "summary": {
+    "generatedAt": "2027-01-01T09:59:35.525Z",
+    "engine": "firefox",
+    "fallbackReason": null,
+    "pagesMeasured": 10,
+    "ariaSnapshotAvailable": true,
+    "ariaSnapshotError": null,
+    "totals": {
+      "pageMapTokens": 3273,
+      "ariaSnapshotTokens": 3577,
+      "cleanedHtmlTokens": 5713,
+      "rawHtmlTokens": 12529,
+      "visibleTextTokens": 1346
+    },
+    "pageMapVsAriaPct": 8.5,
+    "pageMapVsCleanedHtmlPct": 42.7,
+    "pageMapVsRawHtmlPct": 73.9,
+    "pageMapVsVisibleTextPct": -143.2,
+    "pagesWhereMapBeatsAria": 4,
+    "pagesWhereAriaBeatsMap": 6
+  },
+  "pages": [
+    {
+      "id": "shop",
+      "task": "cheapest-product / duplicate-button-by-id",
+      "url": "http://127.0.0.1:33441/shop",
+      "title": "Shop — Amivera Bench Market",
+      "mapElements": 29,
+      "mapTotalFound": 29,
+      "pageMapTokens": 557,
+      "ariaSnapshotTokens": 443,
+      "cleanedHtmlTokens": 960,
+      "rawHtmlTokens": 1639,
+      "visibleTextTokens": 172,
+      "chars": {
+        "ariaSnapshot": 1649,
+        "cleanedHtml": 3567,
+        "rawHtml": 6241,
+        "visibleText": 612
+      }
+    },
+    {
+      "id": "search",
+      "task": "search-and-filter",
+      "url": "http://127.0.0.1:33441/search",
+      "title": "Search — Amivera Bench Market",
+      "mapElements": 17,
+      "mapTotalFound": 17,
+      "pageMapTokens": 355,
+      "ariaSnapshotTokens": 418,
+      "cleanedHtmlTokens": 822,
+      "rawHtmlTokens": 1609,
+      "visibleTextTokens": 151,
+      "chars": {
+        "ariaSnapshot": 1564,
+        "cleanedHtml": 3063,
+        "rawHtml": 6161,
+        "visibleText": 571
+      }
+    },
+    {
+      "id": "signup",
+      "task": "multi-step-signup",
+      "url": "http://127.0.0.1:33441/signup",
+      "title": "Sign up — Amivera Bench Market",
+      "mapElements": 17,
+      "mapTotalFound": 17,
+      "pageMapTokens": 347,
+      "ariaSnapshotTokens": 248,
+      "cleanedHtmlTokens": 687,
+      "rawHtmlTokens": 1508,
+      "visibleTextTokens": 76,
+      "chars": {
+        "ariaSnapshot": 916,
+        "cleanedHtml": 2549,
+        "rawHtml": 5782,
+        "visibleText": 281
+      }
+    },
+    {
+      "id": "article",
+      "task": "structured-data-article",
+      "url": "http://127.0.0.1:33441/article",
+      "title": "Article — Amivera Bench Market",
+      "mapElements": 14,
+      "mapTotalFound": 14,
+      "pageMapTokens": 292,
+      "ariaSnapshotTokens": 612,
+      "cleanedHtmlTokens": 719,
+      "rawHtmlTokens": 1444,
+      "visibleTextTokens": 433,
+      "chars": {
+        "ariaSnapshot": 2367,
+        "cleanedHtml": 2761,
+        "rawHtml": 5573,
+        "visibleText": 1699
+      }
+    },
+    {
+      "id": "data",
+      "task": "table-extraction",
+      "url": "http://127.0.0.1:33441/data",
+      "title": "Regional sales data — Amivera Bench Market",
+      "mapElements": 13,
+      "mapTotalFound": 13,
+      "pageMapTokens": 264,
+      "ariaSnapshotTokens": 506,
+      "cleanedHtmlTokens": 481,
+      "rawHtmlTokens": 1076,
+      "visibleTextTokens": 129,
+      "chars": {
+        "ariaSnapshot": 1850,
+        "cleanedHtml": 1821,
+        "rawHtml": 4170,
+        "visibleText": 464
+      }
+    },
+    {
+      "id": "modal",
+      "task": "modal-dialog",
+      "url": "http://127.0.0.1:33441/modal",
+      "title": "Product details — Amivera Bench Market",
+      "mapElements": 15,
+      "mapTotalFound": 15,
+      "pageMapTokens": 303,
+      "ariaSnapshotTokens": 241,
+      "cleanedHtmlTokens": 478,
+      "rawHtmlTokens": 1183,
+      "visibleTextTokens": 86,
+      "chars": {
+        "ariaSnapshot": 895,
+        "cleanedHtml": 1786,
+        "rawHtml": 4562,
+        "visibleText": 319
+      }
+    },
+    {
+      "id": "catalog-1",
+      "task": "pagination",
+      "url": "http://127.0.0.1:33441/catalog?page=1",
+      "title": "Catalog page 1 — Amivera Bench Market",
+      "mapElements": 14,
+      "mapTotalFound": 14,
+      "pageMapTokens": 280,
+      "ariaSnapshotTokens": 258,
+      "cleanedHtmlTokens": 370,
+      "rawHtmlTokens": 966,
+      "visibleTextTokens": 74,
+      "chars": {
+        "ariaSnapshot": 958,
+        "cleanedHtml": 1381,
+        "rawHtml": 3730,
+        "visibleText": 271
+      }
+    },
+    {
+      "id": "catalog-2",
+      "task": "pagination",
+      "url": "http://127.0.0.1:33441/catalog?page=2",
+      "title": "Catalog page 2 — Amivera Bench Market",
+      "mapElements": 15,
+      "mapTotalFound": 15,
+      "pageMapTokens": 302,
+      "ariaSnapshotTokens": 275,
+      "cleanedHtmlTokens": 393,
+      "rawHtmlTokens": 989,
+      "visibleTextTokens": 80,
+      "chars": {
+        "ariaSnapshot": 1023,
+        "cleanedHtml": 1468,
+        "rawHtml": 3817,
+        "visibleText": 292
+      }
+    },
+    {
+      "id": "catalog-3",
+      "task": "pagination",
+      "url": "http://127.0.0.1:33441/catalog?page=3",
+      "title": "Catalog page 3 — Amivera Bench Market",
+      "mapElements": 14,
+      "mapTotalFound": 14,
+      "pageMapTokens": 282,
+      "ariaSnapshotTokens": 258,
+      "cleanedHtmlTokens": 372,
+      "rawHtmlTokens": 967,
+      "visibleTextTokens": 75,
+      "chars": {
+        "ariaSnapshot": 959,
+        "cleanedHtml": 1386,
+        "rawHtml": 3735,
+        "visibleText": 272
+      }
+    },
+    {
+      "id": "checkout",
+      "task": "approval-gate-checkout",
+      "url": "http://127.0.0.1:33441/checkout",
+      "title": "Checkout — Amivera Bench Market",
+      "mapElements": 15,
+      "mapTotalFound": 15,
+      "pageMapTokens": 291,
+      "ariaSnapshotTokens": 318,
+      "cleanedHtmlTokens": 431,
+      "rawHtmlTokens": 1148,
+      "visibleTextTokens": 70,
+      "chars": {
+        "ariaSnapshot": 1164,
+        "cleanedHtml": 1609,
+        "rawHtml": 4433,
+        "visibleText": 252
+      }
+    }
+  ]
+}

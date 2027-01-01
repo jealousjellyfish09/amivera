@@ -1,0 +1,54 @@
+# Security Policy
+
+Amivera is a browser runtime for AI agents. It runs locally, has no
+account and no telemetry, and treats all page content as untrusted data.
+Security reports are welcome and taken seriously.
+
+## Supported versions
+
+Amivera is early (Phase 1). Only the latest release on the main branch
+receives security fixes. There is no long-term support branch yet.
+
+## Reporting a vulnerability
+
+Please report vulnerabilities **privately**, not in a public issue:
+
+- Use GitHub's private vulnerability reporting on this repository
+  (Security tab → "Report a vulnerability"), if enabled; or
+- Open a minimal public issue that says only "security report, please
+  contact me" with no technical details, and a maintainer will arrange
+  a private channel.
+
+Please include: what you found, how to reproduce it (a local test page
+is ideal), the Amivera version/commit, your OS and Node.js version, and
+the impact you believe it has.
+
+Please do **not** test against websites you do not own or have
+permission to test, and do not include real credentials, tokens, or
+personal data in a report.
+
+## What counts as a security issue here
+
+Examples we especially want to hear about:
+
+- Page content escaping the `untrusted_data` boundary (prompt injection
+  that Amivera itself amplifies or labels as trusted).
+- The approval gate being bypassed for an irreversible action
+  (order/payment/deletion) without `approved: true`.
+- Session isolation failures: cookies/storage leaking between sessions,
+  or session data surviving `close_session`.
+- Domain allowlist or action-budget bypasses.
+- Snapshot/rollback restoring another session's state.
+- The MCP server executing anything beyond its documented tools.
+
+Known, documented limitations (see README "Honest limits") — such as the
+keyword-based approval gate not catching every irreversible action, or
+websites blocking automated browsing — are not vulnerabilities by
+themselves, but concrete bypass examples are welcome.
+
+## Response
+
+We aim to acknowledge reports within a few days. Amivera is a small,
+independent project, so please be patient; fixes for confirmed issues
+land on main with a note in the commit, and credit is given to reporters
+who want it.

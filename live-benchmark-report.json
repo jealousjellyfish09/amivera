@@ -1,0 +1,277 @@
+{
+  "summary": {
+    "generatedAt": "2026-12-30T19:54:15.823Z",
+    "engine": "firefox",
+    "fallbackReason": null,
+    "tasksTotal": 6,
+    "tasksPassed": 6,
+    "distinctSites": 4,
+    "successRatePct": 100,
+    "avgDurationMs": 1746,
+    "totalActions": 18,
+    "totalPageMapTokens": 16167,
+    "totalRawHtmlTokens": 57205,
+    "totalVisibleTextTokens": 3994,
+    "savedVsRawHtmlPct": 71.7,
+    "savedVsVisibleTextPct": -304.8
+  },
+  "results": [
+    {
+      "id": "example-read",
+      "site": "example.com",
+      "name": "Read example.com and find its link",
+      "success": true,
+      "detail": "title=\"Example Domain\", map elements=1",
+      "actions": 3,
+      "durationMs": 1414,
+      "schemes": [
+        {
+          "site": "example.com/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://example.com/",
+          "title": "Example Domain",
+          "elements": 1,
+          "totalFound": 1,
+          "truncated": false,
+          "pageMapTokens": 52,
+          "rawHtmlTokens": 522,
+          "visibleTextTokens": 233
+        }
+      ],
+      "pageMapTokens": 52,
+      "rawHtmlTokens": 522,
+      "visibleTextTokens": 233,
+      "savedVsRawHtmlPct": 90
+    },
+    {
+      "id": "books-cheapest",
+      "site": "books.toscrape.com",
+      "name": "Find the cheapest book on the books.toscrape.com home page",
+      "success": true,
+      "detail": "20 prices found, cheapest=£13.99, map elements=135/135",
+      "actions": 3,
+      "durationMs": 1591,
+      "schemes": [
+        {
+          "site": "books.toscrape.com/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://books.toscrape.com/",
+          "title": "All products | Books to Scrape - Sandbox",
+          "elements": 135,
+          "totalFound": 135,
+          "truncated": false,
+          "pageMapTokens": 3766,
+          "rawHtmlTokens": 14914,
+          "visibleTextTokens": 572
+        }
+      ],
+      "pageMapTokens": 3766,
+      "rawHtmlTokens": 14914,
+      "visibleTextTokens": 572,
+      "savedVsRawHtmlPct": 74.7
+    },
+    {
+      "id": "books-category",
+      "site": "books.toscrape.com",
+      "name": "Navigate books.toscrape.com to the Mystery category by link name",
+      "success": true,
+      "detail": "clicked=ok, landed title=\"Mystery | Books to Scrape - Sandbox\"",
+      "actions": 3,
+      "durationMs": 2519,
+      "schemes": [
+        {
+          "site": "books.toscrape.com/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://books.toscrape.com/",
+          "title": "All products | Books to Scrape - Sandbox",
+          "elements": 135,
+          "totalFound": 135,
+          "truncated": false,
+          "pageMapTokens": 3766,
+          "rawHtmlTokens": 14914,
+          "visibleTextTokens": 572
+        },
+        {
+          "url": "http://books.toscrape.com/catalogue/category/books/mystery_3/index.html",
+          "title": "Mystery | Books to Scrape - Sandbox",
+          "elements": 136,
+          "totalFound": 136,
+          "truncated": false,
+          "pageMapTokens": 3785,
+          "rawHtmlTokens": 14707,
+          "visibleTextTokens": 578
+        }
+      ],
+      "pageMapTokens": 7551,
+      "rawHtmlTokens": 29621,
+      "visibleTextTokens": 1150,
+      "savedVsRawHtmlPct": 74.5
+    },
+    {
+      "id": "quotes-extract",
+      "site": "quotes.toscrape.com",
+      "name": "Extract quotes and authors from quotes.toscrape.com",
+      "success": true,
+      "detail": "11 attributed quotes on page 1, Einstein present=true",
+      "actions": 2,
+      "durationMs": 578,
+      "schemes": [
+        {
+          "site": "quotes.toscrape.com/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://quotes.toscrape.com/",
+          "title": "Quotes to Scrape",
+          "elements": 57,
+          "totalFound": 57,
+          "truncated": false,
+          "pageMapTokens": 1224,
+          "rawHtmlTokens": 3428,
+          "visibleTextTokens": 425
+        }
+      ],
+      "pageMapTokens": 1224,
+      "rawHtmlTokens": 3428,
+      "visibleTextTokens": 425,
+      "savedVsRawHtmlPct": 64.3
+    },
+    {
+      "id": "quotes-pagination",
+      "site": "quotes.toscrape.com",
+      "name": "Follow quotes.toscrape.com pagination to page 2",
+      "success": true,
+      "detail": "next click=ok, page2 differs=true",
+      "actions": 4,
+      "durationMs": 1995,
+      "schemes": [
+        {
+          "site": "quotes.toscrape.com/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://quotes.toscrape.com/",
+          "title": "Quotes to Scrape",
+          "elements": 57,
+          "totalFound": 57,
+          "truncated": false,
+          "pageMapTokens": 1224,
+          "rawHtmlTokens": 3428,
+          "visibleTextTokens": 425
+        },
+        {
+          "url": "http://quotes.toscrape.com/page/2/",
+          "title": "Quotes to Scrape",
+          "elements": 66,
+          "totalFound": 66,
+          "truncated": false,
+          "pageMapTokens": 1422,
+          "rawHtmlTokens": 4168,
+          "visibleTextTokens": 871
+        }
+      ],
+      "pageMapTokens": 2646,
+      "rawHtmlTokens": 7596,
+      "visibleTextTokens": 1296,
+      "savedVsRawHtmlPct": 65.2
+    },
+    {
+      "id": "cern-first-website",
+      "site": "info.cern.ch",
+      "name": "Open the first website from info.cern.ch by link name",
+      "success": true,
+      "detail": "clicked=ok, landed=\"The World Wide Web project\"",
+      "actions": 3,
+      "durationMs": 2376,
+      "schemes": [
+        {
+          "site": "info.cern.ch/",
+          "scheme": "http (https failed)",
+          "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+        }
+      ],
+      "pages": [
+        {
+          "url": "http://info.cern.ch/",
+          "title": "http://info.cern.ch",
+          "elements": 5,
+          "totalFound": 5,
+          "truncated": false,
+          "pageMapTokens": 235,
+          "rawHtmlTokens": 250,
+          "visibleTextTokens": 66
+        },
+        {
+          "url": "http://info.cern.ch/hypertext/WWW/TheProject.html",
+          "title": "The World Wide Web project",
+          "elements": 26,
+          "totalFound": 26,
+          "truncated": false,
+          "pageMapTokens": 693,
+          "rawHtmlTokens": 874,
+          "visibleTextTokens": 252
+        }
+      ],
+      "pageMapTokens": 928,
+      "rawHtmlTokens": 1124,
+      "visibleTextTokens": 318,
+      "savedVsRawHtmlPct": 17.4
+    }
+  ],
+  "attempts": [
+    {
+      "site": "en.wikipedia.org/wiki/Web_browser",
+      "reachable": false,
+      "title": null,
+      "scheme": {
+        "site": "en.wikipedia.org/wiki/Web_browser",
+        "scheme": "unreachable",
+        "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+        "httpError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+      }
+    },
+    {
+      "site": "news.ycombinator.com/",
+      "reachable": false,
+      "title": null,
+      "scheme": {
+        "site": "news.ycombinator.com/",
+        "scheme": "unreachable",
+        "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+        "httpError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+      }
+    },
+    {
+      "site": "developer.mozilla.org/en-US/docs/Web/HTML",
+      "reachable": false,
+      "title": null,
+      "scheme": {
+        "site": "developer.mozilla.org/en-US/docs/Web/HTML",
+        "scheme": "unreachable",
+        "httpsError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+        "httpError": "page.goto: SEC_ERROR_UNKNOWN_ISSUER"
+      }
+    }
+  ]
+}
