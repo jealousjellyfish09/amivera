@@ -41,6 +41,25 @@ receipt for every action. No account. No telemetry.
   provenance (source URL, time, engine). Structured data (JSON-LD, meta) is
   extracted first. Page content is data, never instructions — this is the
   prompt-injection defense.
+- **Extraction contracts (v0.9.0)**: declare fields, get typed JSON.
+  `extract_structured {schema}` takes CSS selectors and/or text patterns
+  with types (`string`/`number`/`price`/`url`/`list`/`boolean`) and
+  returns typed values with **per-fact provenance** (source URL,
+  selector, DOM path, timestamp); missing fields are `null` with a
+  reason. `extract_product` / `extract_article` return a normalized
+  shape (title, description, price + currency, availability, author,
+  date, image, url) from JSON-LD > microdata > Open Graph/meta > DOM.
+  `extract_tables` returns headers + typed rows (numbers, prices, and
+  booleans inferred).
+- **Prompt-injection flagging (v0.9.0)**: page maps and extraction
+  results are scanned for instruction-like text ("ignore previous
+  instructions", "system prompt", "send money", "approve this
+  payment", …). Matches come back as `injection_suspected: true` with
+  `injection_flags` snippets. Amivera never obeys page text; the flag
+  is a heuristic warning so the agent and human can see the attempt.
+- **Token accounting (v0.9.0)**: per-session `usage` (map tokens,
+  extract tokens, total, actions, duration) in `list_sessions`,
+  `get_receipts`, action results, and `close_session`.
 - **Scoped sessions**: optional domain allowlist enforced on **every**
   navigation — `navigate`, link clicks, form submits, redirect chains,
   and popups. A navigation outside the allowlist is aborted and reported
@@ -185,7 +204,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.8.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.9.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -269,17 +288,20 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `get_page_map` | Structured elements with stable ids/names + token estimate. Optional `detail` (`summary`/`standard`/`deep`), `section`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
 | `click_by_name` | Click by accessible name. Strict-by-default approval gate for irreversible actions and download clicks (`approval_id`; `approved` only if strict explicitly off). Blocked outside `allowed_domains` / on private hosts. |
 | `fill_form` | Fill fields by name/label/placeholder. |
-| `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. |
+| `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. Injection-like text flagged. |
+| `extract_structured` | Typed extraction contract: schema of selectors/patterns + types → typed JSON, per-fact provenance, missing = `null` + reason. |
+| `extract_product` / `extract_article` | Normalized title/description/price/currency/availability/author/date from JSON-LD/microdata/OG/DOM, per-field provenance. |
+| `extract_tables` | HTML tables as headers + typed rows (`max_tables`, `max_rows`). |
 | `screenshot` | PNG fallback. |
 | `snapshot_session` / `rollback_session` | Save and restore session storage + URL. |
 | `close_session` | Close and delete session storage. |
-| `get_receipts` | Audit log of every action. Filter: `last_n`, `status`, `action`, `success`. |
+| `get_receipts` | Audit log of every action + session token `usage`. Filter: `last_n`, `status`, `action`, `success`. |
 | `explain_last_failure` | What failed last, current page state, suggested next step. |
 | `pending_approvals` | Strict-approval requests waiting for a human, with exact `--approve` commands. |
 | `list_tabs` / `open_tab` / `switch_tab` / `close_tab` | Multi-tab sessions; maps/actions act on the active tab; allowlist applies per tab. |
 | `list_downloads` | Downloads captured this session (path, size, URL, status). Gated off unless `allow_downloads: true` or human-approved. |
 | `wait_for` | Wait for an element name, visible text, or URL substring (dynamic content). |
-| `list_sessions` | Open sessions and engine in use. |
+| `list_sessions` | Open sessions, engine in use, per-session token `usage`. |
 | `get_engine` | Current engine choice, its source, and available choices. |
 | `set_engine` | Set + save engine (`firefox`/`chromium`) for new sessions. |
 
@@ -289,6 +311,8 @@ Start the server with `npm run mcp`, or point your MCP client at it
 src/
   amivera.js            Core runtime: engines, sessions, budgets, approval gate, receipts
   page-map.js           In-page extraction of stable, named elements
+  extract.js            Extraction contracts, normalized shapes, tables,
+                        prompt-injection scanning
   mcp-server.js         MCP stdio server (JSON-RPC), no framework
   config.js             Saved engine/strict/allow-private (~/.amivera/config.json, hot-reloaded)
   ssrf.js               Private/local/metadata host classification (SSRF guard)
@@ -344,6 +368,11 @@ plain Node.js.
   itself.
 - Cookie/consent controls are flagged `consentBanner: true`; Amivera never
   auto-accepts consent.
+- Injection flagging is a keyword heuristic: it catches common
+  instruction-like phrases and reports snippets, but paraphrased,
+  encoded, or image-based injections can evade it. It is a warning
+  layer on top of `untrusted_data` labeling, not a guarantee.
+  Extraction provenance says where a fact was read, not that it is true.
 - Snapshot/rollback restores cookies/localStorage and URL, not in-memory
   page state or form values.
 
