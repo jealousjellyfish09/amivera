@@ -8,6 +8,7 @@
  *   npx amivera --approve <id>      human approves a strict-approval request
  *   npx amivera --pending-approvals list strict-approval requests waiting
  *   npx amivera --strict-approval   require human CLI approval (saved)
+ *   npx amivera --print-config <client>  MCP config snippet for your AI client
  *   npx amivera --help
  */
 import readline from 'node:readline';
@@ -40,12 +41,73 @@ export function parseArgs(argv) {
       return { command: 'set-strict-approval', strict: true };
     case '--no-strict-approval':
       return { command: 'set-strict-approval', strict: false };
+    case '--print-config':
+    case 'print-config': {
+      if (!second) throw new Error(`Usage: amivera --print-config <${CONFIG_CLIENTS.join('|')}>`);
+      return { command: 'print-config', client: normalizeClient(second) };
+    }
     case '--help':
     case '-h':
     case 'help':
       return { command: 'help' };
     default:
       throw new Error(`Unknown argument "${first}". Run "amivera --help".`);
+  }
+}
+
+export const CONFIG_CLIENTS = ['claude-desktop', 'claude-code', 'cursor', 'vscode', 'opencode', 'generic'];
+
+export function normalizeClient(name) {
+  const key = String(name || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+  const aliases = { claude: 'claude-desktop', desktop: 'claude-desktop', code: 'claude-code', 'vs-code': 'vscode', 'open-code': 'opencode' };
+  const client = aliases[key] || key;
+  if (!CONFIG_CLIENTS.includes(client)) {
+    throw new Error(`Unknown client "${name}". Use one of: ${CONFIG_CLIENTS.join(', ')}.`);
+  }
+  return client;
+}
+
+/** Ready-to-paste MCP config snippet for an AI client. */
+export function printConfig(clientName) {
+  const client = normalizeClient(clientName);
+  const server = { command: 'npx', args: ['-y', 'amivera'] };
+  switch (client) {
+    case 'claude-code':
+      return [
+        '# Claude Code — run this once:',
+        'claude mcp add amivera -- npx -y amivera',
+        '',
+        '# One-time browser download: npx playwright install firefox',
+      ].join('\n');
+    case 'vscode':
+      return [
+        '// VS Code — add to .vscode/mcp.json (or user mcp.json):',
+        JSON.stringify({ servers: { amivera: { type: 'stdio', ...server } } }, null, 2),
+      ].join('\n');
+    case 'opencode':
+      return [
+        '// OpenCode — add to opencode.json:',
+        JSON.stringify({
+          $schema: 'https://opencode.ai/config.json',
+          mcp: { amivera: { type: 'local', command: ['npx', '-y', 'amivera'], enabled: true } },
+        }, null, 2),
+      ].join('\n');
+    case 'claude-desktop':
+      return [
+        '// Claude Desktop — Settings > Developer > Edit Config, add, then restart:',
+        JSON.stringify({ mcpServers: { amivera: server } }, null, 2),
+      ].join('\n');
+    case 'cursor':
+      return [
+        '// Cursor — add to ~/.cursor/mcp.json (or project .cursor/mcp.json):',
+        JSON.stringify({ mcpServers: { amivera: server } }, null, 2),
+      ].join('\n');
+    default:
+      return [
+        '// Generic MCP client (stdio):',
+        JSON.stringify({ mcpServers: { amivera: server } }, null, 2),
+        '// One-time browser download: npx playwright install firefox',
+      ].join('\n');
   }
 }
 
@@ -107,6 +169,7 @@ Usage:
   amivera --pending-approvals List strict-approval requests waiting for a human
   amivera --strict-approval   Turn strict approval on (saved to config)
   amivera --no-strict-approval Turn strict approval off (saved to config)
+  amivera --print-config <client>  Print MCP config: claude-desktop | claude-code | cursor | vscode | opencode | generic
   amivera --help              This help
 
 Engine resolution: open_session engine > AMIVERA_ENGINE env > saved config
@@ -155,6 +218,9 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
       }
       return parsed;
     }
+    case 'print-config':
+      output.write(`${printConfig(parsed.client)}\n`);
+      return parsed;
     case 'set-strict-approval': {
       const saved = saveConfig({ strictApproval: parsed.strict }, env);
       output.write(`Strict approval ${parsed.strict ? 'ON' : 'OFF'} → ${saved.configPath}\n`);
