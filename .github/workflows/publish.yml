@@ -18,11 +18,25 @@ jobs:
       - run: npm install -g npm@latest
       - run: npm ci
       - name: Publish to npm (trusted publishing)
-        run: npm publish --provenance --access public
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "amivera@${VERSION}" version >/dev/null 2>&1; then
+            echo "amivera@${VERSION} is already on npm; skipping npm publish."
+          else
+            npm publish --provenance --access public
+          fi
       - name: Install mcp-publisher
         run: |
           curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
       - name: Publish to MCP Registry (GitHub OIDC)
         run: |
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          VERSION="$(node -p "require('./server.json').version")"
+          NAME="$(node -p "require('./server.json').name")"
+          ENCODED_NAME="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$NAME")"
+          LATEST="$(curl -fsSL "https://registry.modelcontextprotocol.io/v0/servers/${ENCODED_NAME}/versions/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("server",{}).get("version",""))' || true)"
+          if [ "$LATEST" = "$VERSION" ]; then
+            echo "${NAME} ${VERSION} is already the latest in the MCP Registry; skipping registry publish."
+          else
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          fi
