@@ -1,25 +1,25 @@
 {
+  "name": "amivera",
+  "version": "0.4.1",
+  "description": "Private, local-first browser runtime for AI agents: page maps, named actions, receipts.",
+  "mcpName": "io.github.jealousjellyfish09/amivera",
+  "author": "Onik",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/amivera.js",
   "bin": {
+    "amivera": "src/mcp-server.js",
     "amivera-mcp": "src/mcp-server.js"
   },
-  "dependencies": {
-    "playwright": "^1.49.0"
-  },
-  "description": "Amivera \u2014 the true friend for every AI. A private, local-first browser runtime for AI agents: clean page maps, named actions, receipts, no telemetry.",
-  "engines": {
-    "node": ">=18"
-  },
-  "keywords": [
-    "ai-agent",
-    "browser",
-    "mcp",
-    "playwright",
-    "privacy",
-    "local-first"
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "BENCHMARK.md",
+    "LIVE-BENCHMARK.md",
+    "BASELINE.md",
+    "server.json"
   ],
-  "license": "Apache-2.0",
-  "main": "src/amivera.js",
-  "name": "amivera",
   "scripts": {
     "demo": "node src/demo.js",
     "mcp": "node src/mcp-server.js",
@@ -29,6 +29,33 @@
     "benchmark:live": "node src/benchmark-live.js",
     "benchmark:baseline": "node src/benchmark-baseline.js"
   },
-  "type": "module",
-  "version": "0.4.1"
+  "dependencies": {
+    "playwright": "^1.49.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai-agents",
+    "mcp",
+    "model-context-protocol",
+    "browser-automation",
+    "playwright",
+    "agent-browser",
+    "privacy",
+    "local-first",
+    "firefox",
+    "llm-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jealousjellyfish09/amivera.git"
+  },
+  "homepage": "https://github.com/jealousjellyfish09/amivera#readme",
+  "bugs": {
+    "url": "https://github.com/jealousjellyfish09/amivera/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

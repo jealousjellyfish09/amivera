@@ -84,6 +84,37 @@ ambiguous there). Method, per-page numbers, and limits:
 
 ## Connect an AI over MCP
 
+### Install from npm (once published)
+
+Amivera is packaged for npm and the MCP Registry
+(`io.github.jealousjellyfish09/amivera`). One-time browser download
+(Amivera does **not** auto-download browsers on install):
+
+```bash
+npx -y playwright install firefox
+# optional fallback engine:
+npx -y playwright install chromium
+```
+
+Then point any MCP client at it — no clone needed:
+
+```json
+{
+  "mcpServers": {
+    "amivera": {
+      "command": "npx",
+      "args": ["-y", "amivera"],
+      "env": { "AMIVERA_ENGINE": "firefox" }
+    }
+  }
+}
+```
+
+`npx -y amivera` runs the `amivera-mcp` stdio server. On Windows
+PowerShell with script execution disabled, use `npx.cmd` instead of `npx`.
+
+### From a clone
+
 Start the server with `npm run mcp`, or point your MCP client at it
 (adjust the path to your folder):
 
