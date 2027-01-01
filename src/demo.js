@@ -25,7 +25,9 @@ const { server, url } = await startDemoSite();
 const amivera = new Amivera();
 
 try {
-  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  // Local demo site: allow_private opts in to 127.0.0.1 (SSRF guard blocks
+  // private hosts by default). Strict approval stays ON (the default).
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], allow_private: true, maxActions: 50 });
   show('1. Open private session', session);
   const id = session.sessionId;
 
@@ -56,10 +58,14 @@ try {
     status: blocked.status, error: blocked.error,
   });
 
-  const approved = await amivera.clickByName(id, 'Place order', { approved: true });
-  show('8. Same action with human approval', approved.approvalId
-    ? { status: approved.status, note: `Strict approval is on: a human must run "npx amivera --approve ${approved.approvalId}", then retry with approval_id. Demo does not self-approve.` }
-    : { status: approved.status, diff: approved.receipt.diff });
+  const selfApproved = await amivera.clickByName(id, 'Place order', { approved: true });
+  show('8. AI tries approved=true itself (strict is ON by default: still blocked)', {
+    status: selfApproved.status,
+    note: selfApproved.approvalId
+      ? `A human must run "npx amivera --approve ${selfApproved.approvalId}", then the AI retries with approval_id. Demo does not self-approve. (Opt out: strict_approval:false / AMIVERA_STRICT_APPROVAL=0.)`
+      : 'Strict approval was explicitly turned off in your config/env, so approved=true was accepted.',
+    pendingApprovals: amivera.pendingApprovals().pending.map((r) => r.approveCommand),
+  });
 
   const shot = await amivera.screenshot(id);
   show('9. Screenshot fallback', { mimeType: shot.mimeType, bytes: shot.bytes });

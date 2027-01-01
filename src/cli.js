@@ -9,10 +9,14 @@
  *   npx amivera --pending-approvals list strict-approval requests waiting
  *   npx amivera --strict-approval   require human CLI approval (saved)
  *   npx amivera --print-config <client>  MCP config snippet for your AI client
+ *   npx amivera --doctor            health/config/browser check
  *   npx amivera --help
  */
 import readline from 'node:readline';
-import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveAllowPrivate, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
 import { approvePending, listPendingApprovals } from './approval.js';
 
 export function parseArgs(argv) {
@@ -37,6 +41,9 @@ export function parseArgs(argv) {
     case '--pending-approvals':
     case 'pending-approvals':
       return { command: 'pending-approvals' };
+    case '--doctor':
+    case 'doctor':
+      return { command: 'doctor' };
     case '--strict-approval':
       return { command: 'set-strict-approval', strict: true };
     case '--no-strict-approval':
@@ -119,7 +126,9 @@ export function formatConfig(env = process.env) {
     `Engine: ${label} (${resolved.engine})`,
     `Source: ${resolved.source}${resolved.source === 'env' ? ' (AMIVERA_ENGINE)' : ''}`,
     `Saved choice: ${config.engine || '(none yet)'}`,
-    `Strict approval: ${resolveStrictApproval({ env, config }).strict ? 'on' : 'off'} (${resolveStrictApproval({ env, config }).source})`,
+    `Strict approval: ${resolveStrictApproval({ env, config }).strict ? 'on' : 'off'} (${resolveStrictApproval({ env, config }).source})${resolveStrictApproval({ env, config }).source === 'default' ? ' — on by default since v0.8.0' : ''}`,
+    `Allow private/local hosts: ${resolveAllowPrivate({ env, config }).allowPrivate ? 'yes' : 'no'} (${resolveAllowPrivate({ env, config }).source}) — SSRF guard blocks localhost/private/metadata by default`,
+    'Config hot-reload: edits apply to new sessions/actions without restarting the MCP server.',
     `Config file: ${config.configPath}`,
     '',
     'Change it any time:',
@@ -158,6 +167,48 @@ export async function chooseEngineInteractive({ input = process.stdin, output = 
   }
 }
 
+/**
+ * --doctor: check Node, config, strict/SSRF posture, browser installs,
+ * and the download directory. Read-only except ensuring the default
+ * download dir exists. Returns lines; never throws for a missing piece.
+ */
+export async function doctorReport(env = process.env) {
+  const lines = [];
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  lines.push(`${nodeMajor >= 20 ? 'OK  ' : 'FAIL'} Node.js ${process.versions.node} (need >= 20)`);
+  const config = loadConfig(env);
+  lines.push(`${config.exists ? 'OK  ' : 'WARN'} Config ${config.configPath}${config.exists ? '' : ' (not created yet; defaults apply)'}`);
+  const engine = resolveEngine({ env, config });
+  lines.push(`OK   Engine: ${engine.engine} (source: ${engine.source})`);
+  const strict = resolveStrictApproval({ env, config });
+  lines.push(`${strict.strict ? 'OK  ' : 'WARN'} Strict approval: ${strict.strict ? 'ON' : 'OFF'} (source: ${strict.source}${strict.source === 'default' ? ', on by default since v0.8.0' : ''})`);
+  const allowPrivate = resolveAllowPrivate({ env, config });
+  lines.push(`${allowPrivate.allowPrivate ? 'WARN' : 'OK  '} SSRF guard: private/local/metadata hosts ${allowPrivate.allowPrivate ? 'ALLOWED' : 'blocked'} (allowPrivate source: ${allowPrivate.source})`);
+  lines.push('OK   Downloads: gated off by default (allow_downloads:true per session, or human approval)');
+  try {
+    const { chromium, firefox } = await import('playwright');
+    for (const [name, type] of [['firefox', firefox], ['chromium', chromium]]) {
+      let exe = null;
+      try { exe = type.executablePath(); } catch { exe = null; }
+      const installed = Boolean(exe && fs.existsSync(exe));
+      lines.push(`${installed ? 'OK  ' : 'WARN'} Browser ${name}: ${installed ? exe : `not downloaded — run: npx playwright install ${name}`}`);
+    }
+  } catch (err) {
+    lines.push(`FAIL Playwright not importable: ${String(err?.message || err).split('\n')[0]}`);
+  }
+  const downloadDir = env.AMIVERA_DOWNLOAD_DIR || path.join(os.homedir(), '.amivera', 'downloads');
+  try {
+    fs.mkdirSync(downloadDir, { recursive: true });
+    fs.accessSync(downloadDir, fs.constants.W_OK);
+    lines.push(`OK   Download dir: ${downloadDir} (writable)`);
+  } catch (err) {
+    lines.push(`FAIL Download dir: ${downloadDir} (${String(err?.message || err).split('\n')[0]})`);
+  }
+  const pending = listPendingApprovals(env);
+  lines.push(`OK   Pending approvals: ${pending.length}${pending.length ? ` — approve with: npx amivera --approve ${pending[0].id}` : ''}`);
+  return lines;
+}
+
 const HELP = `Amivera — the true friend for every AI.
 
 Usage:
@@ -167,18 +218,31 @@ Usage:
   amivera --show-config       Show current engine choice and its source
   amivera --approve <id>      Approve a strict-approval request (human only)
   amivera --pending-approvals List strict-approval requests waiting for a human
-  amivera --strict-approval   Turn strict approval on (saved to config)
-  amivera --no-strict-approval Turn strict approval off (saved to config)
+  amivera --strict-approval   Turn strict approval on (saved; it is ON by default)
+  amivera --no-strict-approval Turn strict approval OFF (saved; opt-out)
+  amivera --doctor            Check Node, config, strict/SSRF posture, browsers, download dir
   amivera --print-config <client>  Print MCP config: claude-desktop | claude-code | cursor | vscode | opencode | generic
   amivera --help              This help
 
 Engine resolution: open_session engine > AMIVERA_ENGINE env > saved config
 (~/.amivera/config.json) > Firefox default.
 
-Strict approval (AMIVERA_STRICT_APPROVAL=1 or --strict-approval):
-irreversible actions return an approval id; a human runs
-"amivera --approve <id>" and the AI retries with approval_id.
-approved:true from the AI alone is not enough in strict mode.
+Strict approval is ON by default (v0.8.0): irreversible actions return
+an approval id; a human runs "amivera --approve <id>" and the AI
+retries with approval_id. approved:true from the AI alone is NOT
+enough. Opt out: --no-strict-approval, AMIVERA_STRICT_APPROVAL=0,
+config "strictApproval": false, or open_session strict_approval:false.
+
+SSRF guard: localhost, private/loopback/link-local IPs, *.local and
+cloud metadata endpoints are blocked by default (navigation,
+subresources, downloads). Opt in: allow_private:true,
+AMIVERA_ALLOW_PRIVATE=1, or name the exact host in allowed_domains.
+
+Downloads are gated off by default: allow_downloads:true per session,
+or one human approval per download click.
+
+Config (~/.amivera/config.json) is hot-reloaded: edits apply to new
+sessions/actions without restarting the MCP server.
 `;
 
 export async function runCli(argv, { env = process.env, input = process.stdin, output = process.stdout } = {}) {
@@ -218,6 +282,11 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
       }
       return parsed;
     }
+    case 'doctor': {
+      const lines = await doctorReport(env);
+      output.write(`Amivera doctor\n${lines.join('\n')}\n`);
+      return parsed;
+    }
     case 'print-config':
       output.write(`${printConfig(parsed.client)}\n`);
       return parsed;
@@ -225,6 +294,7 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
       const saved = saveConfig({ strictApproval: parsed.strict }, env);
       output.write(`Strict approval ${parsed.strict ? 'ON' : 'OFF'} → ${saved.configPath}\n`);
       if (parsed.strict) output.write('Irreversible actions will need: npx amivera --approve <id>\n');
+      else output.write('Warning: approved=true from the AI will be accepted. Keep client tool-permission prompts on.\n');
       return parsed;
     }
     default:

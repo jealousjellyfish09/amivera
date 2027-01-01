@@ -282,7 +282,10 @@ export async function runBenchmark() {
     engineUsed = amivera.engineUsed;
     fallbackReason = amivera.fallbackReason;
     for (const task of TASKS) {
-      const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+      // Local bench site: allow_private for 127.0.0.1. Strict approval is
+      // explicitly off here so the approval-gate task can measure the
+      // approved:true path; strict-by-default is covered by tests.
+      const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], allow_private: true, strict_approval: false, maxActions: 50 });
       const run = new TaskRun(amivera, session.sessionId);
       const started = Date.now();
       let outcome;

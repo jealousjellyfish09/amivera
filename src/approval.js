@@ -1,23 +1,23 @@
 /**
  * Amivera strict approval: a human, not the AI, approves irreversible
- * actions.
+ * actions. ON BY DEFAULT since v0.8.0.
  *
- * Default mode: the approval gate returns approval_required and the
- * caller retries with approved:true. That is only a real human check if
- * the AI client shows its own tool-permission prompt — the AI could
- * otherwise pass approved:true itself.
- *
- * Strict mode (AMIVERA_STRICT_APPROVAL=1 or "strictApproval": true in
- * ~/.amivera/config.json): approved:true alone is NOT enough. Amivera
- * writes a pending approval request to ~/.amivera/approvals/<id>.json
- * and returns its id. A human reviews it and runs:
+ * approved:true from the AI is NOT enough. Amivera writes a pending
+ * approval request to ~/.amivera/approvals/<id>.json and returns its
+ * id. A human reviews it (pending_approvals tool lists them with the
+ * exact command) and runs:
  *
  *   npx amivera --approve <id>
  *
  * That marks the file approved. The AI retries with approval_id=<id>;
- * the approval is consumed (file deleted) so it works exactly once and
- * expires after 10 minutes. The AI cannot approve its own request
- * through any MCP tool — approval only happens via the human CLI.
+ * the approval is consumed (file deleted) so it works exactly once,
+ * is bound to the exact action + target, and expires after 10 minutes.
+ * The AI cannot approve its own request through any MCP tool —
+ * approval only happens via the human CLI.
+ *
+ * Explicit opt-out restores approved:true: open_session
+ * strict_approval:false, AMIVERA_STRICT_APPROVAL=0,
+ * "strictApproval": false in config, or `amivera --no-strict-approval`.
  */
 import fs from 'node:fs';
 import path from 'node:path';

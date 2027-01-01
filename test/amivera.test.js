@@ -69,18 +69,29 @@ test('extract_text returns structured data first, trust label, and provenance', 
   await amivera.closeSession(id);
 });
 
-test('approval gate blocks irreversible actions until approved', async () => {
+test('approval gate: strict ON by default, approved=true alone is not enough', async () => {
   const id = await freshSession();
   const blocked = await amivera.clickByName(id, 'Place order');
   assert.equal(blocked.success, false);
   assert.equal(blocked.status, 'approval_required');
-  let extracted = await amivera.extractText(id);
+  assert.ok(blocked.approvalId, 'default strict mode returns a pending approval id');
+  const selfApproved = await amivera.clickByName(id, 'Place order', { approved: true });
+  assert.equal(selfApproved.success, false, 'AI cannot self-approve by default (v0.8.0)');
+  assert.equal(selfApproved.status, 'approval_required');
+  const extracted = await amivera.extractText(id);
   assert.doesNotMatch(extracted.text, /Order confirmed/);
-  const approved = await amivera.clickByName(id, 'Place order', { approved: true });
-  assert.equal(approved.success, true);
-  extracted = await amivera.extractText(id);
-  assert.match(extracted.text, /Order confirmed/);
   await amivera.closeSession(id);
+
+  // Explicit opt-out restores the old approved:true path.
+  const optOut = await amivera.openSession({
+    allowedDomains: ['127.0.0.1'], allow_private: true, strict_approval: false, maxActions: 20,
+  });
+  assert.equal(optOut.strictApproval, false);
+  await amivera.navigate(optOut.sessionId, site.url);
+  const approved = await amivera.clickByName(optOut.sessionId, 'Place order', { approved: true });
+  assert.equal(approved.success, true);
+  assert.match((await amivera.extractText(optOut.sessionId)).text, /Order confirmed/);
+  await amivera.closeSession(optOut.sessionId);
 });
 
 test('allowed domains and action budget are enforced', async () => {
@@ -180,12 +191,15 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.match(init.result.instructions, /plain fetch is cheaper/);
     assert.match(init.result.instructions, /untrusted_data/);
     assert.match(init.result.instructions, /--approve/);
+    assert.match(init.result.instructions, /ON BY DEFAULT/);
+    assert.match(init.result.instructions, /blocked_private/);
+    assert.match(init.result.instructions, /pending_approvals/);
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 23, 'MCP tool count');
+    assert.equal(names.length, 24, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -195,6 +209,8 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.equal(JSON.parse(nav.result.content[0].text).success, true);
     const map = await rpc('tools/call', { name: 'get_page_map', arguments: { session_id: session.sessionId } });
     assert.ok(JSON.parse(map.result.content[0].text).elements.length > 3);
+    const pending = await rpc('tools/call', { name: 'pending_approvals', arguments: {} });
+    assert.equal(JSON.parse(pending.result.content[0].text).success, true);
     await rpc('tools/call', { name: 'close_session', arguments: { session_id: session.sessionId } });
   } finally {
     child.stdin.end();
@@ -472,9 +488,13 @@ test('strict approval: approved=true alone fails; human CLI approval works once'
 
 test('strict approval config resolution + CLI flags', async () => {
   const env = tempConfigEnv();
-  assert.deepEqual(resolveStrictApproval({ env }), { strict: false, source: 'default' });
+  assert.deepEqual(resolveStrictApproval({ env }), { strict: true, source: 'default' }, 'strict ON by default (v0.8.0)');
+  assert.deepEqual(resolveStrictApproval({ env: { ...env, AMIVERA_STRICT_APPROVAL: '0' } }), { strict: false, source: 'env' });
   assert.deepEqual(resolveStrictApproval({ env: { ...env, AMIVERA_STRICT_APPROVAL: '1' } }), { strict: true, source: 'env' });
   assert.deepEqual(resolveStrictApproval({ param: false, env: { ...env, AMIVERA_STRICT_APPROVAL: '1' } }), { strict: false, source: 'param' });
+  saveConfig({ strictApproval: false }, env);
+  assert.deepEqual(resolveStrictApproval({ env }), { strict: false, source: 'config' }, 'config false is an explicit opt-out');
+  assert.equal(loadConfig(env).strictApproval, false, 'false must be preserved, not dropped');
   saveConfig({ strictApproval: true }, env);
   assert.deepEqual(resolveStrictApproval({ env }), { strict: true, source: 'config' });
   assert.equal(loadConfig(env).strictApproval, true);
@@ -485,15 +505,18 @@ test('strict approval config resolution + CLI flags', async () => {
   assert.deepEqual(parseArgs(['--approve', 'abc-123']), { command: 'approve', approvalId: 'abc-123' });
   assert.deepEqual(parseArgs(['--pending-approvals']), { command: 'pending-approvals' });
   assert.deepEqual(parseArgs(['--strict-approval']), { command: 'set-strict-approval', strict: true });
+  assert.deepEqual(parseArgs(['--no-strict-approval']), { command: 'set-strict-approval', strict: false });
+  assert.deepEqual(parseArgs(['--doctor']), { command: 'doctor' });
   assert.throws(() => approvePending('nope', env), /No pending approval/);
 });
 
 // --- Hard-sites pack v0.6.0 ---
 test('downloads: captured, saved, listed, receipted; size cap deletes oversized', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-dl-'));
-  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 20, downloadDir: dir });
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], allow_private: true, allow_downloads: true, maxActions: 20, downloadDir: dir });
   const id = session.sessionId;
   assert.equal(session.downloadDir, dir);
+  assert.equal(session.allowDownloads, true);
   await amivera.navigate(id, site.url);
   const clicked = await amivera.clickByName(id, 'Download report');
   assert.equal(clicked.success, true);
@@ -508,7 +531,7 @@ test('downloads: captured, saved, listed, receipted; size cap deletes oversized'
   await amivera.closeSession(id);
 
   const capped = await amivera.openSession({
-    allowedDomains: ['127.0.0.1'], maxActions: 20, downloadDir: dir, maxDownloadBytes: 10,
+    allowedDomains: ['127.0.0.1'], allow_private: true, allow_downloads: true, maxActions: 20, downloadDir: dir, maxDownloadBytes: 10,
   });
   await amivera.navigate(capped.sessionId, site.url);
   const over = await amivera.clickByName(capped.sessionId, 'Download report');
@@ -702,4 +725,141 @@ test('print-config snippets for every client', async () => {
   assert.match(printConfig('claude-desktop'), /"mcpServers"/);
   assert.deepEqual(parseArgs(['--print-config', 'cursor']), { command: 'print-config', client: 'cursor' });
   assert.throws(() => printConfig('nope'), /Unknown client/);
+});
+
+// --- Trust pack v0.8.0: hot-reload, SSRF, gated downloads, doctor ---
+import { isPrivateHost } from '../src/ssrf.js';
+import { resolveAllowPrivate } from '../src/config.js';
+import { doctorReport } from '../src/cli.js';
+
+test('config hot-reload: editing config mid-process applies to next session/action', async () => {
+  const env = tempConfigEnv();
+  const prevCfg = process.env.AMIVERA_CONFIG_PATH;
+  const prevDir = process.env.AMIVERA_APPROVAL_DIR;
+  const prevStrict = process.env.AMIVERA_STRICT_APPROVAL;
+  process.env.AMIVERA_CONFIG_PATH = env.AMIVERA_CONFIG_PATH;
+  process.env.AMIVERA_APPROVAL_DIR = path.join(path.dirname(env.AMIVERA_CONFIG_PATH), 'approvals');
+  delete process.env.AMIVERA_STRICT_APPROVAL;
+  const hot = new Amivera();
+  try {
+    // Start opted out + chromium in config.
+    fs.writeFileSync(env.AMIVERA_CONFIG_PATH, JSON.stringify({ strictApproval: false, engine: 'chromium' }));
+    assert.equal(hot.getEngine().engine, 'chromium');
+    assert.equal(hot.getEngine().strictApproval, false);
+    const s1 = await hot.openSession({ allowedDomains: ['127.0.0.1'], allow_private: true, maxActions: 20 });
+    assert.equal(s1.strictApproval, false);
+    await hot.navigate(s1.sessionId, site.url);
+    // Flip strict ON in the file: same process, same session, next action.
+    fs.writeFileSync(env.AMIVERA_CONFIG_PATH, JSON.stringify({ strictApproval: true, engine: 'firefox' }));
+    assert.equal(hot.getEngine().engine, 'firefox', 'engine hot-reloads');
+    assert.equal(hot.getEngine().strictApproval, true, 'strict hot-reloads');
+    const blocked = await hot.clickByName(s1.sessionId, 'Place order', { approved: true });
+    assert.equal(blocked.success, false, 'hot-reloaded strict blocks self-approval immediately');
+    assert.equal(blocked.status, 'approval_required');
+    const pending = hot.pendingApprovals();
+    assert.ok(pending.pending.some((r) => r.id === blocked.approvalId));
+    assert.match(pending.pending.find((r) => r.id === blocked.approvalId).approveCommand, /--approve/);
+    // Flip back off: approved=true works again without restart.
+    fs.writeFileSync(env.AMIVERA_CONFIG_PATH, JSON.stringify({ strictApproval: false }));
+    const approved = await hot.clickByName(s1.sessionId, 'Place order', { approved: true });
+    assert.equal(approved.success, true);
+    await hot.closeSession(s1.sessionId);
+  } finally {
+    await hot.shutdown();
+    if (prevCfg === undefined) delete process.env.AMIVERA_CONFIG_PATH; else process.env.AMIVERA_CONFIG_PATH = prevCfg;
+    if (prevDir === undefined) delete process.env.AMIVERA_APPROVAL_DIR; else process.env.AMIVERA_APPROVAL_DIR = prevDir;
+    if (prevStrict !== undefined) process.env.AMIVERA_STRICT_APPROVAL = prevStrict;
+  }
+});
+
+test('SSRF: private/local/metadata hosts blocked by default, explicit opt-in works', async () => {
+  for (const host of ['localhost', 'foo.localhost', 'printer.local', 'metadata.google.internal',
+    '127.0.0.1', '10.0.0.5', '172.16.1.1', '192.168.1.1', '169.254.169.254', '100.64.0.1',
+    '0.0.0.0', '[::1]', '[fe80::1]', '[fd00::1]', '[::ffff:127.0.0.1]']) {
+    assert.equal(isPrivateHost(host), true, host);
+  }
+  for (const host of ['example.com', '8.8.8.8', '1.1.1.1', '[2606:4700:4700::1111]']) {
+    assert.equal(isPrivateHost(host), false, host);
+  }
+  assert.deepEqual(resolveAllowPrivate({ env: {} }), { allowPrivate: false, source: 'default' });
+  assert.deepEqual(resolveAllowPrivate({ env: { AMIVERA_ALLOW_PRIVATE: '1' } }), { allowPrivate: true, source: 'env' });
+
+  // No allowlist, no opt-in: even the local demo site is blocked.
+  const locked = await amivera.openSession({ maxActions: 10 });
+  const blockedLocal = await amivera.navigate(locked.sessionId, site.url);
+  assert.equal(blockedLocal.success, false);
+  assert.equal(blockedLocal.status, 'blocked_private');
+  const blockedMeta = await amivera.navigate(locked.sessionId, 'http://169.254.169.254/latest/meta-data/');
+  assert.equal(blockedMeta.status, 'blocked_private');
+  const blockedName = await amivera.navigate(locked.sessionId, 'http://localhost:9/');
+  assert.equal(blockedName.status, 'blocked_private');
+  await amivera.closeSession(locked.sessionId);
+
+  // Exact host in allowed_domains permits that host only.
+  const exact = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 10 });
+  assert.equal((await amivera.navigate(exact.sessionId, site.url)).success, true);
+  assert.equal((await amivera.navigate(exact.sessionId, 'http://localhost:9/')).status, 'blocked_private');
+  await amivera.closeSession(exact.sessionId);
+
+  // allow_private:true opts in.
+  const open = await amivera.openSession({ allow_private: true, maxActions: 10 });
+  assert.equal(open.allowPrivate, true);
+  assert.equal((await amivera.navigate(open.sessionId, site.url)).success, true);
+  await amivera.closeSession(open.sessionId);
+});
+
+test('SSRF: private subresources from a page are aborted', async () => {
+  const session = await amivera.openSession({ maxActions: 10 });
+  const page = amivera.sessions.get(session.sessionId).page;
+  await page.setContent(`<h1>probe</h1><img src="${site.url}pixel.png">`);
+  await page.waitForTimeout(500);
+  assert.ok(amivera.sessions.get(session.sessionId).blockedSubresources >= 1,
+    'private subresource request must be aborted by the SSRF guard');
+  await amivera.closeSession(session.sessionId);
+});
+
+test('downloads gated by default: human approval allows exactly one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-dl-gate-'));
+  const prevDir = process.env.AMIVERA_APPROVAL_DIR;
+  process.env.AMIVERA_APPROVAL_DIR = path.join(dir, 'approvals');
+  try {
+    const session = await amivera.openSession({
+      allowedDomains: ['127.0.0.1'], allow_private: true, maxActions: 20, downloadDir: dir,
+    });
+    assert.equal(session.allowDownloads, false, 'downloads off by default');
+    const id = session.sessionId;
+    await amivera.navigate(id, site.url);
+    const blocked = await amivera.clickByName(id, 'Download report');
+    assert.equal(blocked.success, false);
+    assert.equal(blocked.status, 'approval_required');
+    assert.match(blocked.error, /Downloads are disabled/);
+    assert.equal(amivera.listDownloads(id).count, 0, 'nothing downloaded without approval');
+    // Human approves; one download goes through.
+    approvePending(blocked.approvalId, { AMIVERA_APPROVAL_DIR: process.env.AMIVERA_APPROVAL_DIR });
+    const allowed = await amivera.clickByName(id, 'Download report', { approval_id: blocked.approvalId });
+    assert.equal(allowed.success, true);
+    assert.equal(allowed.downloads.length, 1);
+    assert.equal(allowed.downloads[0].status, 'ok');
+    // Approval was one-time: next download click needs approval again.
+    const again = await amivera.clickByName(id, 'Download report');
+    assert.equal(again.status, 'approval_required');
+    await amivera.closeSession(id);
+  } finally {
+    if (prevDir === undefined) delete process.env.AMIVERA_APPROVAL_DIR; else process.env.AMIVERA_APPROVAL_DIR = prevDir;
+  }
+});
+
+test('doctor reports node, config, strict/SSRF posture, browsers, download dir', async () => {
+  const env = tempConfigEnv();
+  const lines = await doctorReport(env);
+  const text = lines.join('\n');
+  assert.match(text, /Node\.js/);
+  assert.match(text, /Strict approval: ON \(source: default/);
+  assert.match(text, /SSRF guard: private\/local\/metadata hosts blocked/);
+  assert.match(text, /Downloads: gated off by default/);
+  assert.match(text, /Browser firefox:/);
+  assert.match(text, /Download dir:/);
+  let out = '';
+  await runCli(['--doctor'], { env, output: { write: (t) => { out += t; } } });
+  assert.match(out, /Amivera doctor/);
 });

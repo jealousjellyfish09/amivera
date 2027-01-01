@@ -14,8 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, firefox } from 'playwright';
 import { estimateTokens, extractPageMapInPage } from './page-map.js';
-import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
-import { consumeApproval, createPendingApproval } from './approval.js';
+import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveAllowPrivate, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
+import { consumeApproval, createPendingApproval, listPendingApprovals } from './approval.js';
+import { isPrivateHost, privateHostReason } from './ssrf.js';
+import dns from 'node:dns';
 
 const ENGINES = { firefox, chromium };
 
@@ -94,11 +96,15 @@ export class Amivera {
    * @param {boolean} [options.headless] Default true.
    */
   constructor(options = {}) {
-    // Resolution: constructor param > AMIVERA_ENGINE env > saved config
-    // (~/.amivera/config.json) > firefox default.
-    const resolved = resolveEngine({ param: options.engine });
-    this.requestedEngine = resolved.engine;
-    this.engineSource = resolved.source;
+    // Hot-reload (v0.8.0): only explicit constructor params are kept.
+    // Engine / strict approval / allow-private are re-resolved from
+    // env + ~/.amivera/config.json on every new session and every
+    // approval check, so editing the config file mid-process applies
+    // without restarting the MCP server.
+    this.engineParam = options.engine ?? null;
+    this.strictApprovalParam = options.strictApproval ?? options.strict_approval ?? null;
+    this.allowPrivateParam = options.allowPrivate ?? options.allow_private ?? null;
+    this.allowDownloadsParam = options.allowDownloads ?? options.allow_downloads ?? null;
     this.headless = options.headless !== false;
     this.browsers = new Map(); // engine -> { browser, engineUsed, fallbackReason }
     this.browser = null; // most recently launched, for compatibility
@@ -106,11 +112,6 @@ export class Amivera {
     this.fallbackReason = null;
     this.sessions = new Map();
     this.receipts = [];
-    // Strict approval: human must run `amivera --approve <id>`.
-    // Param > AMIVERA_STRICT_APPROVAL env > saved config > off.
-    const strict = resolveStrictApproval({ param: options.strictApproval });
-    this.strictApproval = strict.strict;
-    this.strictApprovalSource = strict.source;
     // Downloads: saved under ~/.amivera/downloads/<session> by default;
     // override per constructor, per session, or AMIVERA_DOWNLOAD_DIR.
     this.downloadDir = options.downloadDir || options.download_dir || process.env.AMIVERA_DOWNLOAD_DIR || null;
@@ -118,20 +119,121 @@ export class Amivera {
       ?? (Number(process.env.AMIVERA_MAX_DOWNLOAD_BYTES) || 100 * 1024 * 1024);
   }
 
+  /** Fresh resolution (hot-reload): session param > constructor param > env > config file > default. */
+  #resolveEngine(sessionParam) {
+    return resolveEngine({ param: sessionParam ?? this.engineParam ?? undefined });
+  }
+
+  #resolveStrict(session) {
+    return resolveStrictApproval({
+      param: session?.strictApprovalParam ?? this.strictApprovalParam ?? undefined,
+    });
+  }
+
+  #resolveAllowPrivate(session) {
+    return resolveAllowPrivate({
+      param: session?.allowPrivateParam ?? this.allowPrivateParam ?? undefined,
+    });
+  }
+
+  // Back-compat accessors: always reflect current config, never cached.
+  get requestedEngine() { return this.#resolveEngine().engine; }
+  set requestedEngine(_v) { /* hot-reload: engine lives in config/env/param */ }
+  get engineSource() { return this.#resolveEngine().source; }
+  set engineSource(_v) { /* see requestedEngine */ }
+  get strictApproval() { return this.#resolveStrict().strict; }
+  set strictApproval(_v) { /* hot-reload: strict lives in config/env/param */ }
+  get strictApprovalSource() { return this.#resolveStrict().source; }
+  set strictApprovalSource(_v) { /* see strictApproval */ }
+
+  /**
+   * May this session reach a private/local host? Explicit allow_private
+   * (session/constructor/env/config) allows all; naming the exact host
+   * in allowed_domains allows that host only (local demo/bench sites).
+   */
+  #privateAllowed(session, hostname) {
+    if (this.#resolveAllowPrivate(session).allowPrivate) return true;
+    if (session?.allowedDomains?.length && domainAllowed(hostname, session.allowedDomains)) return true;
+    return false;
+  }
+
+  /** SSRF check for a URL about to be navigated/downloaded. Null = ok. */
+  #privateBlock(session, url) {
+    const hostname = hostnameOf(url);
+    if (!hostname || !isPrivateHost(hostname)) return null;
+    if (this.#privateAllowed(session, hostname)) return null;
+    return {
+      success: false, status: 'blocked_private',
+      error: privateHostReason(hostname),
+      blockedUrl: url, blockedDomain: hostname,
+    };
+  }
+
+  /**
+   * One DNS resolution check before navigate/open_tab: a public name
+   * that resolves to a private address is blocked. Best-effort only —
+   * DNS rebinding/TOCTOU remains possible (see ssrf.js).
+   */
+  async #dnsPrivateBlock(session, url) {
+    const hostname = hostnameOf(url);
+    if (!hostname || isPrivateHost(hostname)) return null; // literal handled elsewhere
+    if (this.#privateAllowed(session, hostname)) return null;
+    try {
+      const records = await Promise.race([
+        dns.promises.lookup(hostname, { all: true }),
+        new Promise((r) => setTimeout(() => r([]), 3000)),
+      ]);
+      const bad = (records || []).find((r) => isPrivateHost(r.address));
+      if (bad) {
+        return {
+          success: false, status: 'blocked_private',
+          error: `${hostname} resolves to private address ${bad.address}, blocked by default (SSRF guard). Opt in with allow_private:true if this is intentional.`,
+          blockedUrl: url, blockedDomain: hostname,
+        };
+      }
+    } catch { /* DNS failure: let the browser surface the real error */ }
+    return null;
+  }
+
   getEngine() {
     const config = loadConfig();
+    const resolved = this.#resolveEngine();
+    const strict = this.#resolveStrict();
+    const allowPrivate = this.#resolveAllowPrivate();
     return {
       success: true,
-      engine: this.requestedEngine,
-      label: ENGINE_CHOICES.find((c) => c.id === this.requestedEngine)?.label,
-      source: this.engineSource,
+      engine: resolved.engine,
+      label: ENGINE_CHOICES.find((c) => c.id === resolved.engine)?.label,
+      source: resolved.source,
       savedEngine: config.engine || null,
       envEngine: normalizeEngine(process.env.AMIVERA_ENGINE),
       configPath: config.configPath,
       available: ENGINE_CHOICES,
-      strictApproval: this.strictApproval,
-      strictApprovalSource: this.strictApprovalSource,
-      note: 'Applies to new sessions. open_session can override per session with engine:"firefox"|"chromium".',
+      strictApproval: strict.strict,
+      strictApprovalSource: strict.source,
+      allowPrivate: allowPrivate.allowPrivate,
+      allowPrivateSource: allowPrivate.source,
+      note: 'Config is hot-reloaded: engine/strictApproval/allowPrivate are re-read from env + config file for every new session and approval check. Applies to new sessions; open_session can override per session.',
+    };
+  }
+
+  /** Pending strict-approval requests, with the exact human command. */
+  pendingApprovals() {
+    const pending = listPendingApprovals().map((r) => ({
+      id: r.id,
+      action: r.action,
+      target: r.target,
+      url: r.url,
+      sessionId: r.sessionId,
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      approveCommand: `npx amivera --approve ${r.id}`,
+    }));
+    return {
+      success: true, count: pending.length, pending,
+      note: pending.length
+        ? 'Tell the human exactly which request to approve and give them the approveCommand. You cannot approve it yourself; after they run it, retry the action with approval_id.'
+        : 'No approval requests are waiting.',
     };
   }
 
@@ -139,8 +241,6 @@ export class Amivera {
     const normalized = normalizeEngine(engine);
     if (!normalized) throw new Error('set_engine needs engine: "firefox" or "chromium".');
     const saved = saveConfig({ engine: normalized });
-    this.requestedEngine = normalized;
-    this.engineSource = 'config';
     return {
       success: true,
       engine: normalized,
@@ -152,7 +252,7 @@ export class Amivera {
   }
 
   async launch(engine) {
-    const requested = normalizeEngine(engine) || this.requestedEngine;
+    const requested = normalizeEngine(engine) || this.#resolveEngine().engine;
     const cached = this.browsers.get(requested);
     if (cached) {
       this.browser = cached.browser;
@@ -202,6 +302,9 @@ export class Amivera {
       tabs: s.tabs.size,
       activeTabId: s.activeTabId,
       downloads: s.downloads.length,
+      allowDownloads: s.allowDownloads,
+      allowPrivate: this.#resolveAllowPrivate(s).allowPrivate,
+      strictApproval: this.#resolveStrict(s).strict,
       downloadDir: s.downloadDir,
       createdAt: s.createdAt,
     }));
@@ -261,13 +364,32 @@ export class Amivera {
   async #handleDownload(session, download, tabId) {
     const url = download.url();
     const hostname = hostnameOf(url);
+    // Downloads are gated (v0.8.0): off by default. A session opts in
+    // with allow_downloads:true, or a human approves the download click
+    // (one approval = one download). Blocked downloads are cancelled
+    // and deleted, never saved.
+    const approvalGranted = session.downloadApprovals > 0;
+    if (approvalGranted) session.downloadApprovals -= 1;
+    const downloadsAllowed = session.allowDownloads || approvalGranted;
     const rawName = download.suggestedFilename() || 'download';
     const filename = path.basename(rawName).replace(/[^A-Za-z0-9._-]+/g, '_') || 'download';
     const base = {
       id: randomUUID(), filename, url, tabId, at: new Date().toISOString(),
     };
     let entry;
-    if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
+    const privateBlock = this.#privateBlock(session, url);
+    if (!downloadsAllowed) {
+      await download.cancel().catch(() => {});
+      await download.delete().catch(() => {});
+      entry = {
+        ...base, success: false, status: 'downloads_disabled', size: 0, path: null,
+        error: 'Downloads are disabled in this session (default). Open the session with allow_downloads:true, or have a human approve the download click (strict approval), then retry.',
+      };
+    } else if (privateBlock) {
+      await download.cancel().catch(() => {});
+      await download.delete().catch(() => {});
+      entry = { ...base, success: false, status: 'blocked_private', size: 0, path: null, error: privateBlock.error };
+    } else if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
       await download.cancel().catch(() => {});
       await download.delete().catch(() => {});
       entry = {
@@ -320,6 +442,7 @@ export class Amivera {
     const session = this.#session(sessionId);
     return {
       success: true, sessionId: session.id, downloadDir: session.downloadDir,
+      allowDownloads: session.allowDownloads,
       maxDownloadBytes: session.maxDownloadBytes,
       count: session.downloads.length, downloads: session.downloads,
     };
@@ -446,17 +569,17 @@ export class Amivera {
       // working, not an action error: report blocked_domain.
       await this.#settlePopups(session).catch(() => {});
       const blocked = await this.#enforceAllowlist(session, before, null).catch(() => null);
-      if (blocked?.status === 'blocked_domain') {
+      if (blocked?.status === 'blocked_domain' || blocked?.status === 'blocked_private') {
         const after = await this.#pageState(session).catch(() => before);
         const afterMap = await this.#map(session).catch(() => null);
         const receipt = this.#record({
           id: randomUUID(), sessionId: session.id, action, at: new Date().toISOString(),
-          success: false, status: 'blocked_domain', error: blocked.error,
+          success: false, status: blocked.status, error: blocked.error,
           before, after, diff: diffMaps(beforeMap, afterMap),
           durationMs: Date.now() - started,
         });
         return {
-          ...blocked, success: false, status: 'blocked_domain', receipt,
+          ...blocked, success: false, status: blocked.status, receipt,
           ...(includeMap && afterMap ? { pageMap: summaryMap(afterMap), suggested_next: suggestedNext(afterMap) } : {}),
         };
       }
@@ -471,17 +594,27 @@ export class Amivera {
   }
 
   /**
-   * Allowlist guard, installed on every session context.
+   * Network guards, installed on every session context.
    *
-   * Route interception aborts main-frame navigations to domains outside
-   * the allowlist before they load — this covers link clicks, form
-   * submits, JavaScript redirects, HTTP redirect chains, and popups,
-   * not just navigate(). Subresources (images, scripts, iframes) are
-   * not navigation and are left alone. Service workers are blocked in
-   * allowlisted sessions so they cannot bypass interception.
+   * 1. SSRF: requests (navigation AND subresources) to private/local/
+   *    metadata hosts are aborted unless the session opted in
+   *    (allow_private / exact host in allowed_domains). A public page
+   *    therefore cannot probe localhost through the agent's browser.
+   * 2. Allowlist: main-frame navigations outside allowed_domains are
+   *    aborted before loading — link clicks, form submits, JS and
+   *    HTTP redirect chains, popups. Subresources/iframes are not
+   *    session navigation and are left to the SSRF guard only.
+   * Service workers are blocked in every session so they cannot
+   * bypass route interception.
    */
   async #installGuards(session) {
     const { context } = session;
+    const recordBlocked = (url, hostname, status, extra = {}) => {
+      if (!session.blockedNavigations.some((b) => b.url === url && b.status === status)) {
+        session.blockedNavigations.push({ url, hostname, status, at: new Date().toISOString(), ...extra });
+      }
+    };
+    session.recordBlocked = recordBlocked;
     context.on('page', (popup) => {
       if (popup === session.page || session.creatingTab) return;
       session.pendingPopups.push(popup);
@@ -489,16 +622,16 @@ export class Amivera {
       // its opening URL is visible here, so record a disallowed target.
       const recordIfDisallowed = (url) => {
         const hostname = hostnameOf(url);
-        if (/^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains)
-            && !session.blockedNavigations.some((b) => b.url === url)) {
-          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString(), popup: true });
+        if (!/^https?:/i.test(url) || !hostname) return;
+        if (isPrivateHost(hostname) && !this.#privateAllowed(session, hostname)) {
+          recordBlocked(url, hostname, 'blocked_private', { popup: true });
+        } else if (session.allowedDomains.length && !domainAllowed(hostname, session.allowedDomains)) {
+          recordBlocked(url, hostname, 'blocked_domain', { popup: true });
         }
       };
       recordIfDisallowed(popup.url());
       popup.on('framenavigated', (frame) => { if (!frame.parentFrame()) recordIfDisallowed(frame.url()); });
       popup.on('requestfailed', (request) => {
-        // Main-frame navigation only: a failed iframe/subresource load
-        // inside an allowed page is not a blocked navigation.
         try {
           const frame = request.frame();
           if (request.isNavigationRequest() && frame && !frame.parentFrame()
@@ -506,35 +639,47 @@ export class Amivera {
         } catch { /* frame may be gone */ }
       });
     });
-    if (!session.allowedDomains.length) return;
     // Belt and braces: some navigation requests (server redirects under
     // page.goto, popup initial loads) can slip past route interception
     // in some engines. Observing requests catches those so the action
-    // is still reported blocked_domain and the page is restored.
+    // is still reported blocked and the page is restored.
     context.on('request', (request) => {
       try {
-        // Main frame only: iframe navigations are subresources, not
-        // session navigation, and must not blame the next action.
         if (!request.isNavigationRequest()) return;
         const frame = request.frame();
         if (!frame || frame.parentFrame() || frame !== frame.page().mainFrame()) return;
         const url = request.url();
         const hostname = hostnameOf(url);
-        if (/^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains)
-            && !session.blockedNavigations.some((b) => b.url === url)) {
-          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString() });
+        if (!/^https?:/i.test(url) || !hostname) return;
+        if (isPrivateHost(hostname) && !this.#privateAllowed(session, hostname)) {
+          recordBlocked(url, hostname, 'blocked_private');
+        } else if (session.allowedDomains.length && !domainAllowed(hostname, session.allowedDomains)) {
+          recordBlocked(url, hostname, 'blocked_domain');
         }
       } catch { /* frame may be gone */ }
     });
     await context.route('**/*', async (route) => {
       const request = route.request();
       try {
-        const frame = request.frame();
-        if (request.isNavigationRequest() && frame && !frame.parentFrame() && frame === frame.page().mainFrame()) {
-          const url = request.url();
-          const hostname = hostnameOf(url);
-          if (/^https?:$/i.test(new URL(url).protocol) && hostname && !domainAllowed(hostname, session.allowedDomains)) {
-            session.blockedNavigations.push({ url, hostname, at: new Date().toISOString() });
+        const url = request.url();
+        const parsed = new URL(url);
+        if (/^https?:$/i.test(parsed.protocol)) {
+          const hostname = parsed.hostname.toLowerCase();
+          // SSRF: every request type, not just navigation.
+          if (hostname && isPrivateHost(hostname) && !this.#privateAllowed(session, hostname)) {
+            const frame = request.frame();
+            const isMainNav = request.isNavigationRequest() && frame && !frame.parentFrame()
+              && frame === frame.page().mainFrame();
+            if (isMainNav) recordBlocked(url, hostname, 'blocked_private');
+            else session.blockedSubresources = (session.blockedSubresources || 0) + 1;
+            await route.abort('blockedbyclient').catch(() => {});
+            return;
+          }
+          const frame = request.frame();
+          if (session.allowedDomains.length && request.isNavigationRequest() && frame
+              && !frame.parentFrame() && frame === frame.page().mainFrame()
+              && hostname && !domainAllowed(hostname, session.allowedDomains)) {
+            recordBlocked(url, hostname, 'blocked_domain');
             await route.abort('blockedbyclient').catch(() => {});
             return;
           }
@@ -553,11 +698,13 @@ export class Amivera {
       await popup.waitForLoadState('domcontentloaded', { timeout: 2000 }).catch(() => {});
       const url = popup.url();
       const hostname = hostnameOf(url);
-      const disallowed = /^https?:/i.test(url) && hostname && !domainAllowed(hostname, session.allowedDomains);
+      const privateBlocked = /^https?:/i.test(url) && hostname && isPrivateHost(hostname)
+        && !this.#privateAllowed(session, hostname);
+      const disallowed = privateBlocked
+        || (/^https?:/i.test(url) && hostname && session.allowedDomains.length
+          && !domainAllowed(hostname, session.allowedDomains));
       if (disallowed) {
-        if (!session.blockedNavigations.some((b) => b.url === url)) {
-          session.blockedNavigations.push({ url, hostname, at: new Date().toISOString(), popup: true });
-        }
+        session.recordBlocked?.(url, hostname, privateBlocked ? 'blocked_private' : 'blocked_domain', { popup: true });
         await popup.close().catch(() => {});
       } else if (url && url !== 'about:blank') {
         // Allowed popup (e.g. target=_blank to an allowed domain):
@@ -570,50 +717,57 @@ export class Amivera {
   }
 
   /**
-   * Post-action allowlist check. If a navigation was blocked, or the
-   * page somehow landed outside the allowlist, restore the previous
-   * URL and turn the result into a blocked_domain failure — never a
-   * silent ok on a disallowed domain.
+   * Post-action guard check. If a navigation was blocked (allowlist or
+   * SSRF), or the page somehow landed on a disallowed/private host,
+   * restore the previous URL and turn the result into a
+   * blocked_domain/blocked_private failure — never a silent ok.
    */
   async #enforceAllowlist(session, before, result) {
-    if (!session.allowedDomains.length) return result;
     const currentUrl = session.page.url();
     const hostname = hostnameOf(currentUrl);
-    const landedOutside = /^https?:/i.test(currentUrl) && hostname && !domainAllowed(hostname, session.allowedDomains);
+    const landedPrivate = /^https?:/i.test(currentUrl) && hostname && isPrivateHost(hostname)
+      && !this.#privateAllowed(session, hostname);
+    const landedOutside = /^https?:/i.test(currentUrl) && hostname && session.allowedDomains.length
+      && !domainAllowed(hostname, session.allowedDomains);
     const blocked = session.blockedNavigations[0];
-    if (!blocked && !landedOutside) return result;
+    if (!blocked && !landedOutside && !landedPrivate) return result;
+    const status = blocked?.status || (landedPrivate ? 'blocked_private' : 'blocked_domain');
     const blockedUrl = blocked?.url || currentUrl;
     const blockedHost = blocked?.hostname || hostname;
     const title = await session.page.title().catch(() => '');
-    if (landedOutside || currentUrl !== before?.url || !title) {
+    if (landedOutside || landedPrivate || currentUrl !== before?.url || !title) {
       const restore = before?.url && before.url !== 'about:blank' ? before.url : 'about:blank';
       await session.page.goto(restore, { waitUntil: 'domcontentloaded', timeout: 10000 }).catch(() => {});
     }
     return {
       ...(result || {}),
       success: false,
-      status: 'blocked_domain',
-      error: `Navigation to ${blockedHost} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}). Stayed on ${before?.url || 'the previous page'}.`,
+      status,
+      error: status === 'blocked_private'
+        ? `${privateHostReason(blockedHost)} Stayed on ${before?.url || 'the previous page'}.`
+        : `Navigation to ${blockedHost} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}). Stayed on ${before?.url || 'the previous page'}.`,
       blockedUrl,
       blockedDomain: blockedHost,
     };
   }
 
   /**
-   * Approval check for irreversible actions.
-   * Default mode: approved:true is accepted — that is only a real human
-   * check when the AI client prompts for tool permission.
-   * Strict mode: approved:true is ignored; a human must run
-   * `npx amivera --approve <id>` and the retry passes approval_id.
+   * Approval check for irreversible actions. Strict approval is ON by
+   * default (v0.8.0), re-resolved from config/env/params on every
+   * check (hot-reload): approved:true from the AI is ignored; a human
+   * must run `npx amivera --approve <id>` and the retry passes
+   * approval_id. Only an explicit opt-out (strict_approval:false,
+   * AMIVERA_STRICT_APPROVAL=0, config strictApproval:false) restores
+   * the old approved:true behaviour.
    */
   #checkApproval(session, action, targetName, options = {}) {
     const approvalId = options.approvalId || options.approval_id || options.approvalToken || options.approval_token;
-    if (!this.strictApproval) {
+    if (!this.#resolveStrict(session).strict) {
       if (options.approved) return { ok: true };
       return {
         ok: false,
         status: 'approval_required',
-        error: `"${targetName}" looks irreversible. A human must approve: call again with approved=true only after human approval (keep your AI client's tool-permission prompts on — in default mode Amivera cannot tell who set approved=true; enable strict approval for a real human check: AMIVERA_STRICT_APPROVAL=1).`,
+        error: `"${targetName}" looks irreversible. Strict approval was explicitly turned off for this session, so a human must approve out-of-band: call again with approved=true only after human approval (keep your AI client's tool-permission prompts on — Amivera cannot tell who set approved=true).`,
       };
     }
     if (approvalId) {
@@ -629,7 +783,7 @@ export class Amivera {
       strictApproval: true,
       approvalId: pending.id,
       approvalExpiresAt: pending.expiresAt,
-      error: `"${targetName}" looks irreversible and strict approval is on: approved=true from the AI is not enough. A human must run: npx amivera --approve ${pending.id} — then retry with approval_id="${pending.id}" (one-time, expires in 10 minutes).`,
+      error: `"${targetName}" looks irreversible and strict approval is on (default): approved=true from the AI is not enough. A human must run: npx amivera --approve ${pending.id} — then retry with approval_id="${pending.id}" (one-time, expires in 10 minutes).`,
     };
   }
 
@@ -642,18 +796,17 @@ export class Amivera {
   }
 
   async openSession(options = {}) {
-    // Per-session engine param beats env/config/default for this session.
-    const resolved = options.engine
-      ? resolveEngine({ param: options.engine })
-      : { engine: this.requestedEngine, source: this.engineSource };
+    // Hot-reload: engine/strict/allow-private resolved fresh from
+    // session param > constructor param > env > config file > default.
+    const resolved = this.#resolveEngine(options.engine ?? undefined);
     const { browser, engine, fallbackReason } = await this.launch(resolved.engine);
     const allowedDomains = options.allowedDomains || options.allowed_domains || [];
     const context = await browser.newContext({
       acceptDownloads: true,
       userAgent: undefined, // honest default UA; Amivera does not disguise the agent
-      // Service workers could bypass route interception; block them in
-      // allowlisted sessions so the domain guard cannot be evaded.
-      ...(allowedDomains.length ? { serviceWorkers: 'block' } : {}),
+      // Service workers could bypass route interception (allowlist +
+      // SSRF guards); blocked in every session.
+      serviceWorkers: 'block',
     });
     const sessionId = randomUUID();
     const session = {
@@ -665,6 +818,15 @@ export class Amivera {
       creatingTab: false,
       downloads: [],
       pendingDownloads: [],
+      // Downloads gated: off unless allow_downloads:true (or one human
+      // approval of the download click). See #handleDownload.
+      allowDownloads: Boolean(
+        options.allowDownloads ?? options.allow_downloads ?? this.allowDownloadsParam ?? false,
+      ),
+      downloadApprovals: 0,
+      strictApprovalParam: options.strictApproval ?? options.strict_approval ?? null,
+      allowPrivateParam: options.allowPrivate ?? options.allow_private ?? null,
+      blockedSubresources: 0,
       downloadDir: options.downloadDir || options.download_dir || this.downloadDir
         || path.join(os.homedir(), '.amivera', 'downloads', sessionId),
       maxDownloadBytes: options.maxDownloadBytes ?? options.max_download_bytes ?? this.maxDownloadBytes,
@@ -702,8 +864,11 @@ export class Amivera {
       sessionId: session.id,
       tabId: tab.id,
       downloadDir: session.downloadDir,
+      allowDownloads: session.allowDownloads,
       maxDownloadBytes: session.maxDownloadBytes,
-      strictApproval: this.strictApproval,
+      strictApproval: this.#resolveStrict(session).strict,
+      strictApprovalSource: this.#resolveStrict(session).source,
+      allowPrivate: this.#resolveAllowPrivate(session).allowPrivate,
       engine,
       engineLabel: ENGINE_CHOICES.find((c) => c.id === engine)?.label,
       requestedEngine: resolved.engine,
@@ -781,12 +946,16 @@ export class Amivera {
       if (!hostname && !url.startsWith('file://')) {
         return { success: false, status: 'invalid_url', error: `Not a valid URL: ${url}` };
       }
-      if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
+      const privateBlock = this.#privateBlock(session, url);
+      if (privateBlock) return privateBlock;
+      if (hostname && session.allowedDomains.length && !domainAllowed(hostname, session.allowedDomains)) {
         return {
           success: false, status: 'domain_not_allowed',
           error: `Domain ${hostname} is outside this session's allowed domains: ${session.allowedDomains.join(', ')}`,
         };
       }
+      const dnsBlock = await this.#dnsPrivateBlock(session, url);
+      if (dnsBlock) return dnsBlock;
       try {
         await session.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       } catch (err) {
@@ -847,24 +1016,44 @@ export class Amivera {
           target,
         };
       }
-      // Link target known from the page map: refuse disallowed domains
-      // before clicking (covers target=_blank popups, whose initial
-      // navigation can evade route interception in some engines).
-      if (target.href && session.allowedDomains.length) {
+      // Link target known from the page map: refuse private/disallowed
+      // domains before clicking (covers target=_blank popups, whose
+      // initial navigation can evade route interception in some engines).
+      if (target.href) {
         const hrefUrl = new URL(target.href, session.page.url());
         const host = hrefUrl.hostname.toLowerCase();
-        if (/^https?:$/i.test(hrefUrl.protocol) && host && !domainAllowed(host, session.allowedDomains)) {
-          session.blockedNavigations.push({ url: hrefUrl.href, hostname: host, at: new Date().toISOString() });
-          return {
-            success: false, status: 'blocked_domain',
-            error: `Navigation to ${host} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
-            blockedUrl: hrefUrl.href, blockedDomain: host, target,
-          };
+        if (/^https?:$/i.test(hrefUrl.protocol) && host) {
+          const privateBlock = this.#privateBlock(session, hrefUrl.href);
+          if (privateBlock) {
+            session.recordBlocked?.(hrefUrl.href, host, 'blocked_private');
+            return { ...privateBlock, target };
+          }
+          if (session.allowedDomains.length && !domainAllowed(host, session.allowedDomains)) {
+            session.recordBlocked?.(hrefUrl.href, host, 'blocked_domain');
+            return {
+              success: false, status: 'blocked_domain',
+              error: `Navigation to ${host} blocked: outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
+              blockedUrl: hrefUrl.href, blockedDomain: host, target,
+            };
+          }
         }
       }
       if (IRREVERSIBLE.test(target.name)) {
         const approval = this.#checkApproval(session, 'click_by_name', target.name, options);
         if (!approval.ok) return { ...approval, success: false, target };
+      }
+      // Download gate: a download link in a downloads-disabled session
+      // needs one human approval (strict) / approved:true (opted-out
+      // strict). The approval is consumed by exactly one download.
+      if (target.download && !session.allowDownloads) {
+        const approval = this.#checkApproval(session, 'click_by_name', target.name, options);
+        if (!approval.ok) {
+          return {
+            ...approval, success: false, target,
+            error: `Downloads are disabled in this session (default). ${approval.error} Or open the session with allow_downloads:true.`,
+          };
+        }
+        session.downloadApprovals += 1;
       }
       await this.#locatorFor(session, target).click({ timeout: 10000 });
       await session.page.waitForTimeout(150);
@@ -994,7 +1183,9 @@ export class Amivera {
     return this.#act(session, 'rollback_session', async () => {
       if (snapshot.url && snapshot.url !== 'about:blank') {
         const host = hostnameOf(snapshot.url);
-        if (host && !domainAllowed(host, session.allowedDomains)) {
+        const privateBlock = this.#privateBlock(session, snapshot.url);
+        if (privateBlock) return privateBlock;
+        if (host && session.allowedDomains.length && !domainAllowed(host, session.allowedDomains)) {
           return {
             success: false, status: 'blocked_domain',
             error: `Snapshot URL domain ${host} is outside this session's allowed domains (${session.allowedDomains.join(', ')}).`,
@@ -1006,7 +1197,7 @@ export class Amivera {
       const context = await session.browser.newContext({
         acceptDownloads: true,
         storageState: snapshot.storageState,
-        ...(session.allowedDomains.length ? { serviceWorkers: 'block' } : {}),
+        serviceWorkers: 'block',
       });
       session.context = context;
       session.tabs = new Map();
@@ -1037,12 +1228,16 @@ export class Amivera {
         if (!hostname && !url.startsWith('file://')) {
           return { success: false, status: 'invalid_url', error: `Not a valid URL: ${url}` };
         }
-        if (hostname && !domainAllowed(hostname, session.allowedDomains)) {
+        const privateBlock = this.#privateBlock(session, url);
+        if (privateBlock) return privateBlock;
+        if (hostname && session.allowedDomains.length && !domainAllowed(hostname, session.allowedDomains)) {
           return {
             success: false, status: 'domain_not_allowed',
             error: `Domain ${hostname} is outside this session's allowed domains: ${session.allowedDomains.join(', ')}`,
           };
         }
+        const dnsBlock = await this.#dnsPrivateBlock(session, url);
+        if (dnsBlock) return dnsBlock;
       }
       session.creatingTab = true;
       const page = await session.context.newPage().finally(() => { session.creatingTab = false; });
@@ -1170,7 +1365,9 @@ export class Amivera {
       not_found: 'Call get_page_map (try detail:"deep") to see current element names; the page may have changed or content may still be loading — wait_for can wait for it.',
       blocked_domain: 'The target is outside allowed_domains. Open a session with that domain allowed, or stay on allowed pages.',
       domain_not_allowed: 'Add the domain to allowed_domains in open_session, or choose an allowed URL.',
-      approval_required: 'A human must approve this irreversible action (approved=true in default mode, or npx amivera --approve <id> in strict mode).',
+      approval_required: 'Strict approval is on by default: a human runs npx amivera --approve <id> (see pending_approvals), then retry with approval_id. approved=true alone only works if strict was explicitly turned off.',
+      blocked_private: 'Private/local/metadata hosts are blocked by default (SSRF guard). Opt in with allow_private:true, AMIVERA_ALLOW_PRIVATE=1, or name the exact host in allowed_domains.',
+      downloads_disabled: 'Downloads are off by default. Open the session with allow_downloads:true, or have a human approve the download click.',
       disabled: 'The element is disabled; complete earlier form steps or wait_for it to enable.',
       timeout: 'Content did not appear in time. Check the URL, raise timeout_ms, or screenshot to see the page state.',
       budget_exceeded: 'Open a new session or raise max_actions.',

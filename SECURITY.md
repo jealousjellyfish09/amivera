@@ -34,7 +34,18 @@ Examples we especially want to hear about:
 - Page content escaping the `untrusted_data` boundary (prompt injection
   that Amivera itself amplifies or labels as trusted).
 - The approval gate being bypassed for an irreversible action
-  (order/payment/deletion) without `approved: true`.
+  (order/payment/deletion) without a human `amivera --approve <id>`
+  (strict approval is on by default since v0.8.0; `approved: true`
+  from the AI alone must never suffice).
+- SSRF guard bypasses: reaching localhost, private/loopback/link-local
+  addresses, `*.local`, or cloud metadata endpoints without explicit
+  `allow_private` opt-in (navigation, subresource, redirect, popup,
+  or download).
+- Downloads being saved without `allow_downloads: true` or a human
+  approval of the download click.
+- Config hot-reload failures: a security setting saved to
+  `~/.amivera/config.json` silently not applying to new
+  sessions/actions.
 - Session isolation failures: cookies/storage leaking between sessions,
   or session data surviving `close_session`.
 - Domain allowlist or action-budget bypasses.
