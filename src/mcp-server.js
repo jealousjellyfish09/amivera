@@ -7,10 +7,27 @@
  *
  * Tools: open_session, navigate, get_page_map, click_by_name, fill_form,
  * extract_text, screenshot, snapshot_session, rollback_session,
- * close_session, get_receipts, list_sessions.
+ * close_session, get_receipts, list_sessions, get_engine, set_engine.
+ *
+ * Human CLI flags (no args = MCP server, unchanged):
+ *   amivera --choose-engine | --engine chromium | --show-config | --help
  */
 import readline from 'node:readline';
 import { Amivera } from './amivera.js';
+import { parseArgs, runCli } from './cli.js';
+
+if (process.argv.length > 2) {
+  try {
+    const parsed = parseArgs(process.argv.slice(2));
+    if (parsed.command !== 'mcp') {
+      await runCli(process.argv.slice(2));
+      process.exit(0);
+    }
+  } catch (err) {
+    console.error(String(err?.message || err));
+    process.exit(1);
+  }
+}
 
 const amivera = new Amivera();
 
@@ -25,6 +42,7 @@ const TOOLS = [
       properties: {
         allowed_domains: { type: 'array', items: { type: 'string' }, description: 'Optional domain allowlist, e.g. ["example.com"]. Empty means any domain.' },
         max_actions: { type: 'number', description: 'Action budget for this session. Default 100.' },
+        engine: { type: 'string', enum: ['firefox', 'chromium'], description: 'Browser engine for this session: firefox (recommended, independent) or chromium (Chrome engine, compatibility). Default: saved user choice / AMIVERA_ENGINE / firefox.' },
       },
     },
   },
@@ -87,6 +105,20 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { ...sessionArg } },
   },
   {
+    name: 'get_engine',
+    description: 'Show the current browser engine choice (firefox or chromium/Chrome engine), where it came from (param/env/saved config/default), and available choices.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'set_engine',
+    description: 'Set and save the browser engine for new sessions: firefox (recommended) or chromium (Chrome engine). Saved to ~/.amivera/config.json.',
+    inputSchema: {
+      type: 'object',
+      properties: { engine: { type: 'string', enum: ['firefox', 'chromium'] } },
+      required: ['engine'],
+    },
+  },
+  {
     name: 'list_sessions',
     description: 'List open sessions.',
     inputSchema: { type: 'object', properties: {} },
@@ -107,6 +139,8 @@ async function callTool(name, args = {}) {
     case 'rollback_session': return amivera.rollbackSession(id, args.snapshot_id);
     case 'close_session': return amivera.closeSession(id);
     case 'get_receipts': return amivera.getReceipts(id);
+    case 'get_engine': return amivera.getEngine();
+    case 'set_engine': return amivera.setEngine(args.engine);
     case 'list_sessions': return { success: true, sessions: amivera.listSessions(), engine: amivera.engineUsed };
     default: throw new Error(`Unknown tool: ${name}`);
   }
@@ -134,7 +168,7 @@ rl.on('line', async (line) => {
         result: {
           protocolVersion: msg.params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'amivera', version: '0.4.1' },
+          serverInfo: { name: 'amivera', version: '0.5.0' },
         },
       });
     } else if (msg.method === 'ping') {

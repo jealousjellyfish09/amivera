@@ -2,7 +2,8 @@
  * Amivera — the true friend for every AI.
  *
  * Phase 1: a private, local-first browser runtime for AI agents.
- * Real engine (Firefox by default, Chromium fallback), isolated sessions,
+ * Real engine (Firefox or Chromium/Chrome engine — user's saved choice),
+ * isolated sessions,
  * clean page maps, actions by name, and a receipt for every action.
  * No account. No telemetry. Nothing leaves this machine except the
  * browsing the agent itself asks for.
@@ -10,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, firefox } from 'playwright';
 import { estimateTokens, extractPageMapInPage } from './page-map.js';
+import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, saveConfig } from './config.js';
 
 const ENGINES = { firefox, chromium };
 
@@ -52,30 +54,74 @@ export class Amivera {
    * @param {boolean} [options.headless] Default true.
    */
   constructor(options = {}) {
-    this.requestedEngine = options.engine || process.env.AMIVERA_ENGINE || 'firefox';
-    if (!ENGINES[this.requestedEngine]) {
-      throw new Error(`Unknown engine "${this.requestedEngine}". Use "firefox" or "chromium".`);
-    }
+    // Resolution: constructor param > AMIVERA_ENGINE env > saved config
+    // (~/.amivera/config.json) > firefox default.
+    const resolved = resolveEngine({ param: options.engine });
+    this.requestedEngine = resolved.engine;
+    this.engineSource = resolved.source;
     this.headless = options.headless !== false;
-    this.browser = null;
+    this.browsers = new Map(); // engine -> { browser, engineUsed, fallbackReason }
+    this.browser = null; // most recently launched, for compatibility
     this.engineUsed = null;
     this.fallbackReason = null;
     this.sessions = new Map();
     this.receipts = [];
   }
 
-  async launch() {
-    if (this.browser) return { engine: this.engineUsed, fallbackReason: this.fallbackReason };
-    const order = [this.requestedEngine, ...Object.keys(ENGINES).filter((e) => e !== this.requestedEngine)];
+  getEngine() {
+    const config = loadConfig();
+    return {
+      success: true,
+      engine: this.requestedEngine,
+      label: ENGINE_CHOICES.find((c) => c.id === this.requestedEngine)?.label,
+      source: this.engineSource,
+      savedEngine: config.engine || null,
+      envEngine: normalizeEngine(process.env.AMIVERA_ENGINE),
+      configPath: config.configPath,
+      available: ENGINE_CHOICES,
+      note: 'Applies to new sessions. open_session can override per session with engine:"firefox"|"chromium".',
+    };
+  }
+
+  setEngine(engine) {
+    const normalized = normalizeEngine(engine);
+    if (!normalized) throw new Error('set_engine needs engine: "firefox" or "chromium".');
+    const saved = saveConfig({ engine: normalized });
+    this.requestedEngine = normalized;
+    this.engineSource = 'config';
+    return {
+      success: true,
+      engine: normalized,
+      label: ENGINE_CHOICES.find((c) => c.id === normalized)?.label,
+      source: 'config',
+      configPath: saved.configPath,
+      note: `Saved. New sessions will use ${normalized}. One-time download if needed: npx playwright install ${normalized}`,
+    };
+  }
+
+  async launch(engine) {
+    const requested = normalizeEngine(engine) || this.requestedEngine;
+    const cached = this.browsers.get(requested);
+    if (cached) {
+      this.browser = cached.browser;
+      this.engineUsed = cached.engineUsed;
+      this.fallbackReason = cached.fallbackReason;
+      return { browser: cached.browser, engine: cached.engineUsed, requestedEngine: requested, fallbackReason: cached.fallbackReason };
+    }
+    const order = [requested, ...Object.keys(ENGINES).filter((e) => e !== requested)];
     let lastError = null;
-    for (const engine of order) {
+    for (const candidate of order) {
       try {
-        this.browser = await ENGINES[engine].launch({ headless: this.headless });
-        this.engineUsed = engine;
-        if (engine !== this.requestedEngine) {
-          this.fallbackReason = `${this.requestedEngine} could not launch (${lastError?.message?.split('\n')[0] || 'unknown error'}); fell back to ${engine}. Run "npx playwright install ${this.requestedEngine}" to enable it.`;
-        }
-        return { engine: this.engineUsed, fallbackReason: this.fallbackReason };
+        const browser = await ENGINES[candidate].launch({ headless: this.headless });
+        const fallbackReason = candidate !== requested
+          ? `${requested} could not launch (${lastError?.message?.split('\n')[0] || 'unknown error'}); fell back to ${candidate}. Run "npx playwright install ${requested}" to enable it.`
+          : null;
+        const entry = { browser, engineUsed: candidate, fallbackReason };
+        this.browsers.set(requested, entry);
+        this.browser = browser;
+        this.engineUsed = candidate;
+        this.fallbackReason = fallbackReason;
+        return { browser, engine: candidate, requestedEngine: requested, fallbackReason };
       } catch (err) {
         lastError = err;
       }
@@ -87,7 +133,8 @@ export class Amivera {
 
   async shutdown() {
     for (const id of [...this.sessions.keys()]) await this.closeSession(id).catch(() => {});
-    if (this.browser) await this.browser.close().catch(() => {});
+    for (const entry of this.browsers.values()) await entry.browser.close().catch(() => {});
+    this.browsers.clear();
     this.browser = null;
     this.engineUsed = null;
   }
@@ -99,6 +146,7 @@ export class Amivera {
       actionsUsed: s.actionsUsed,
       maxActions: s.maxActions,
       allowedDomains: s.allowedDomains,
+      engine: s.engine,
       createdAt: s.createdAt,
     }));
   }
@@ -190,8 +238,12 @@ export class Amivera {
   }
 
   async openSession(options = {}) {
-    const { engine, fallbackReason } = await this.launch();
-    const context = await this.browser.newContext({
+    // Per-session engine param beats env/config/default for this session.
+    const resolved = options.engine
+      ? resolveEngine({ param: options.engine })
+      : { engine: this.requestedEngine, source: this.engineSource };
+    const { browser, engine, fallbackReason } = await this.launch(resolved.engine);
+    const context = await browser.newContext({
       userAgent: undefined, // honest default UA; Amivera does not disguise the agent
     });
     const page = await context.newPage();
@@ -199,6 +251,10 @@ export class Amivera {
       id: randomUUID(),
       context,
       page,
+      browser,
+      engine,
+      requestedEngine: resolved.engine,
+      engineSource: resolved.source,
       allowedDomains: options.allowedDomains || options.allowed_domains || [],
       maxActions: options.maxActions ?? options.max_actions ?? 100,
       actionsUsed: 0,
@@ -210,6 +266,9 @@ export class Amivera {
       success: true,
       sessionId: session.id,
       engine,
+      engineLabel: ENGINE_CHOICES.find((c) => c.id === engine)?.label,
+      requestedEngine: resolved.engine,
+      engineSource: resolved.source,
       ...(fallbackReason ? { fallbackReason } : {}),
       allowedDomains: session.allowedDomains,
       maxActions: session.maxActions,
@@ -383,7 +442,7 @@ export class Amivera {
       const text = data.text.slice(0, maxChars);
       return {
         trust: 'untrusted_data',
-        provenance: { sourceUrl: session.page.url(), extractedAt: new Date().toISOString(), engine: this.engineUsed },
+        provenance: { sourceUrl: session.page.url(), extractedAt: new Date().toISOString(), engine: session.engine },
         structuredData: data.structured,
         meta: data.meta,
         text,
@@ -416,7 +475,7 @@ export class Amivera {
     if (!snapshot) return { success: false, status: 'not_found', error: `Unknown snapshot ${snapshotId}` };
     return this.#act(session, 'rollback_session', async () => {
       const oldContext = session.context;
-      const context = await this.browser.newContext({ storageState: snapshot.storageState });
+      const context = await session.browser.newContext({ storageState: snapshot.storageState });
       const page = await context.newPage();
       session.context = context;
       session.page = page;

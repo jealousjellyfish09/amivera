@@ -1,10 +1,20 @@
 #!/usr/bin/env node
 /**
  * Amivera demo: drive a real browser through a full agent task.
- * Run: npm run demo   (set AMIVERA_ENGINE=chromium to force Chromium)
+ * Run: npm run demo
+ * First run in a terminal asks Firefox or Chromium and saves the choice
+ * (~/.amivera/config.json). Change later: npx amivera --choose-engine
  */
 import { Amivera } from './amivera.js';
 import { startDemoSite } from './demo-site.js';
+import { loadConfig } from './config.js';
+import { chooseEngineInteractive } from './cli.js';
+
+// First-run engine chooser: only in a real terminal, only when the user
+// has not saved a choice and has not forced one via AMIVERA_ENGINE.
+if (process.stdin.isTTY && process.stdout.isTTY && !process.env.AMIVERA_ENGINE && !loadConfig().engine) {
+  await chooseEngineInteractive();
+}
 
 function show(label, value) {
   console.log(`\n=== ${label} ===`);
