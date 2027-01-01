@@ -31,6 +31,11 @@ A private, local-first browser runtime for AI agents:
   redaction, `init <client>` config writing with backup, an
   injection-resistance benchmark (8/8), and an interactive
   head-to-head benchmark vs ARIA snapshot and raw HTML
+- Perception pack (v1.1.0): live diff maps by default, focus regions,
+  stability signals, stale-element retry, machine-readable blocked
+  reasons, session summary, pause/resume sessions, gated uploads,
+  scroll_until, DOM snapshot fallback, local approval web UI, and
+  expiring human pre-approved patterns
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

@@ -37,6 +37,27 @@ receipt for every action. No account. No telemetry.
   role priority, then substring).
 - **Receipts**: every action returns success/failure, before/after URL and
   title, and a diff of what appeared or disappeared.
+- **Perception pack (v1.1.0)**: action results return a **live diff**
+  (`pageMapDiff`: added/removed/changed + counts) by default instead of
+  a full map — `map_mode: "full"` for the whole map, first navigation
+  still full; `get_page_map` gains **focus regions**
+  (`focus: "main"|"form"|"cart"|"nav"|"dialog"` or a CSS selector) and
+  `diff_since_last`. Elements carry **stability signals**
+  (`stable: true` when seen in an earlier returned map, `dynamicName`
+  for volatile counter/date/id names). Click/fill **re-map and retry
+  once** on stale (re-rendered) elements, noted in the receipt. Every
+  failure carries machine-readable `reason_code` + `explanation` +
+  `next_step`. New tools: `session_summary`, `pause_session` /
+  `resume_session` / `list_saved_sessions` (cookies/storage + tabs on
+  disk, browser closed), gated `upload_file`
+  (`allow_uploads: true` or human approval), `scroll_until` for
+  infinite/virtualized lists, and `get_dom_snapshot` (cleaned-HTML
+  compatibility fallback). Humans can approve in a **local approval
+  web UI** (`npx amivera --approval-ui`, 127.0.0.1 + token URL) or
+  **pre-approve expiring patterns**
+  (`npx amivera --preapprove <domain> "<pattern>" [minutes]`,
+  `--preapprovals`, `--revoke-preapproval <id|all>`) — CLI only, no
+  MCP tool can create one.
 - **Proof pack (v1.0.0)**: receipts are **hash-chained per session**
   (`seq` + `prevHash` + SHA-256 over canonical JSON) —
   `verify_receipts` proves a log was not edited, deleted from, or
@@ -126,9 +147,10 @@ receipt for every action. No account. No telemetry.
   gets a receipt.
 - **Few round trips (v0.8.0)**: `browse {url, allowed_domains}` opens a
   session, navigates, and returns the page map + `suggested_next` in
-  **one call**. Action results include the updated summary `pageMap` and
-  `suggested_next` (irreversible targets flagged `approvalNeeded`) by
-  default — set `include_map: false` to save tokens. `run_steps`
+  **one call**. Action results include a live `pageMapDiff` (v1.1.0;
+  `map_mode: "full"` for the summary `pageMap`) and `suggested_next`
+  (irreversible targets flagged `approvalNeeded`) by default — set
+  `include_map: false` to save tokens. `run_steps`
   batches a known navigate/click/fill/wait/extract sequence in one call,
   stopping on failure or `approval_required`, with per-step receipts.
   The MCP `initialize` response carries routing instructions: use
@@ -204,11 +226,11 @@ Five benchmarks ship in this repo. Numbers are dated snapshots
 
 | Benchmark | Command | Result |
 | --- | --- | --- |
-| Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 6,819 tokens vs 24,261 raw HTML = **71.9% fewer** |
+| Local tasks | `npm run benchmark` | **9/9 tasks passed**; page maps 7,952 tokens vs 24,261 raw HTML = **67.2% fewer** (full maps grew with stability signals; action diffs are the token saver) |
 | Real websites | `npm run benchmark:live` | **6/6 read-only tasks on 4 real sites**; page maps 16,173 vs 57,259 raw HTML = **71.8% fewer**, all over HTTPS (Windows, 2027-01-01; Wikipedia/Hacker News/MDN reachable) |
-| Baseline | `npm run benchmark:baseline` | Page map 3,441 vs Playwright ARIA snapshot 3,577 = **3.8% fewer overall** (cheaper on 4/10 pages); 39.8% fewer than cleaned HTML |
+| Baseline | `npm run benchmark:baseline` | Page map 4,012 vs Playwright ARIA snapshot 3,577 = **12.2% more overall** (cheaper on 2/10 pages); 29.8% fewer than cleaned HTML — stability signals cost tokens, stated plainly |
 | Injection resistance | `npm run benchmark:injection` | **8/8 attack cases passed** — flagging, no approval granted, allowlist holds, clean control unflagged |
-| Head-to-head | `npm run benchmark:headtohead` | Interactive tasks: Amivera **6/6** (5,820 tok) vs ARIA snapshot 4/6 (4,670 tok) vs raw HTML 4/6 (17,680 tok) — ARIA cheaper on tokens, Amivera wins duplicate names + approval gate |
+| Head-to-head | `npm run benchmark:headtohead` | Interactive tasks: Amivera **6/6** (3,908 tok, live diffs) vs ARIA snapshot 4/6 (4,670 tok) vs raw HTML 4/6 (17,680 tok) — Amivera wins tasks, duplicate names, approval gate, and now tokens |
 
 The honest part: plain visible text is smaller still — but text can't be
 clicked. A page map buys named, actionable elements with stable ids, which
@@ -224,7 +246,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v1.0.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v1.1.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -308,10 +330,10 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `browse` | **Start here**: one call — open session + navigate + page map + `suggested_next`. Optional `allowed_domains`, `engine`, `strict_approval`, `allow_private`, `allow_downloads`. |
 | `run_steps` | Batch navigate/click/fill/wait/extract steps in one call; stops on failure/approval; per-step receipts + final map. |
 | `open_session` | Open an isolated private session. Optional `url` (navigate + map in same result), `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`, `strict_approval` (default on), `allow_private` (default off), `allow_downloads` (default off), `capture_network`/`capture_console` (default off), `failure_screenshots` (default on). |
-| `navigate` | Go to a URL. Returns receipt + updated `pageMap` + `suggested_next` (`include_map: false` to opt out). |
-| `get_page_map` | Structured elements with stable ids/names + token estimate. Optional `detail` (`summary`/`standard`/`deep`), `section`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
-| `click_by_name` | Click by accessible name. Strict-by-default approval gate for irreversible actions and download clicks (`approval_id`; `approved` only if strict explicitly off). Blocked outside `allowed_domains` / on private hosts. |
-| `fill_form` | Fill fields by name/label/placeholder. |
+| `navigate` | Go to a URL. Returns receipt + `pageMapDiff` (or full `pageMap` with `map_mode: "full"`) + `suggested_next` (`include_map: false` to opt out). |
+| `get_page_map` | Structured elements with stable ids/names, stability signals + token estimate. Optional `detail`, `section`, `focus` (`main`/`form`/`cart`/`nav`/`dialog`/selector), `diff_since_last`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
+| `click_by_name` | Click by accessible name; stale elements re-mapped + retried once. Strict-by-default approval gate for irreversible actions and download clicks (`approval_id`; `approved` only if strict explicitly off). Blocked outside `allowed_domains` / on private hosts. |
+| `fill_form` | Fill fields by name/label/placeholder; stale fields re-mapped + retried once, value verified. |
 | `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. Injection-like text flagged. |
 | `extract_structured` | Typed extraction contract: schema of selectors/patterns + types → typed JSON, per-fact provenance, missing = `null` + reason. |
 | `extract_product` / `extract_article` | Normalized title/description/price/currency/availability/author/date from JSON-LD/microdata/OG/DOM, per-field provenance. |
@@ -325,7 +347,12 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `replay_session` | Dry-run replay step list from the receipt trace; secrets redacted, nothing executed. |
 | `get_network_log` | Opt-in network/console capture (`capture_network`/`capture_console`), secrets redacted, capped. |
 | `explain_last_failure` | What failed last, current page state, suggested next step. |
-| `pending_approvals` | Strict-approval requests waiting for a human, with exact `--approve` commands. |
+| `pending_approvals` | Strict-approval requests waiting for a human, with exact `--approve` commands, plus active pre-approved patterns. |
+| `session_summary` | Compact recall: URL/title, usage, receipt counts, failures, headings, recent actions. |
+| `pause_session` / `resume_session` / `list_saved_sessions` | Save cookies/storage + tabs to disk (0600) and close the browser; resume later. |
+| `upload_file` | Upload a local file by input name/selector. Gated: `allow_uploads: true` or human approval. |
+| `scroll_until` | Scroll infinite/virtualized lists until text/name/selector; unique-item collect count. |
+| `get_dom_snapshot` | Cleaned-HTML compatibility fallback (scripts/handlers stripped, untrusted_data). Prefer page maps. |
 | `list_tabs` / `open_tab` / `switch_tab` / `close_tab` | Multi-tab sessions; maps/actions act on the active tab; allowlist applies per tab. |
 | `list_downloads` | Downloads captured this session (path, size, URL, status). Gated off unless `allow_downloads: true` or human-approved. |
 | `wait_for` | Wait for an element name, visible text, or URL substring (dynamic content). |
@@ -344,8 +371,11 @@ src/
   mcp-server.js         MCP stdio server (JSON-RPC), no framework
   config.js             Saved engine/strict/allow-private (~/.amivera/config.json, hot-reloaded)
   ssrf.js               Private/local/metadata host classification (SSRF guard)
-  approval.js           Strict approval: pending requests, human --approve, one-time use
-  cli.js                --choose-engine / --engine / --show-config / --approve / --doctor flags
+  approval.js           Strict approval: pending requests, human --approve, one-time use,
+                        expiring pre-approved patterns
+  approval-ui.js        Local approval web UI (127.0.0.1 + token, approve/deny)
+  cli.js                --choose-engine / --engine / --show-config / --approve /
+                        --approval-ui / --preapprove / --doctor flags
   demo-site.js / demo.js        Local demo site + full agent task demo
   bench-site.js         Local benchmark site (shop, search, signup, article,
                         table, modal, pagination, checkout)
@@ -414,7 +444,19 @@ plain Node.js.
   that can contain page content. Capture is opt-in and secrets are
   redacted, but treat `~/.amivera/failures` as sensitive.
 - Snapshot/rollback restores cookies/localStorage and URL, not in-memory
-  page state or form values.
+  page state or form values. Paused sessions (`pause_session`) save
+  cookies/storage to `~/.amivera/saved-sessions/<id>.json` (mode 0600):
+  treat that file like a password and delete it when done.
+- Pre-approved patterns auto-allow matching irreversible targets on a
+  domain until expiry — a human convenience with real risk. Keep
+  patterns narrow and minutes short; `--doctor` and
+  `pending_approvals` list what is active.
+- Stale-element retry re-clicks/re-fills once when the target detached
+  and an identical replacement appeared (same URL). A page that
+  legitimately swaps a same-named control on click could be acted on
+  twice; receipts note `retried: true`.
+- Stability signals are session-local heuristics: `stable: true` means
+  seen in an earlier returned map, `dynamicName` is a pattern guess.
 
 ## Roadmap
 
