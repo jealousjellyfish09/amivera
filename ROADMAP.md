@@ -18,6 +18,9 @@ A private, local-first browser runtime for AI agents:
   action results, `run_steps` batching, MCP routing instructions, and
   `--print-config` snippets for Claude Desktop/Code, Cursor, VS Code,
   OpenCode — fewer round trips, so agents actually route here
+- Trust pack (v0.8.0): strict approval ON by default, SSRF guard
+  (private/local/metadata blocked), downloads gated off by default,
+  config hot-reload, `pending_approvals` tool, `--doctor` check
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

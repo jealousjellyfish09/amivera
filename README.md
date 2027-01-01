@@ -47,14 +47,27 @@ receipt for every action. No account. No telemetry.
   as `blocked_domain`; the session stays on the allowed page. Plus an
   action budget cap and isolated cookies/storage per session, deleted
   on close.
-- **Approval gate**: irreversible-looking actions (place order, pay, delete,
-  checkout…) return `approval_required`. In default mode the caller
-  retries with `approved: true` — that is only a real human check if
-  your AI client prompts for tool permission. **Strict mode**
-  (`AMIVERA_STRICT_APPROVAL=1` or `npx amivera --strict-approval`) makes
-  `approved: true` from the AI insufficient: a human must run
-  `npx amivera --approve <id>`, and the AI retries once with
-  `approval_id`.
+- **Approval gate — strict by default (v0.8.0)**: irreversible-looking
+  actions (place order, pay, delete, checkout…) return
+  `approval_required` with an approval id. `approved: true` from the
+  AI is **not** enough: a human must run `npx amivera --approve <id>`
+  (the `pending_approvals` tool lists what is waiting, with the exact
+  command), and the AI retries once with `approval_id`. Explicit
+  opt-out only: `strict_approval: false` per session,
+  `AMIVERA_STRICT_APPROVAL=0`, `"strictApproval": false` in config, or
+  `npx amivera --no-strict-approval` — then `approved: true` is
+  accepted again, so keep client tool-permission prompts on.
+- **SSRF guard (v0.8.0)**: localhost, private/loopback/link-local IPs,
+  `*.local`, and cloud metadata endpoints (169.254.169.254) are
+  blocked by default — navigation, subresources, popups, redirects,
+  and downloads (`blocked_private`). Opt in explicitly with
+  `allow_private: true`, `AMIVERA_ALLOW_PRIVATE=1`, or by naming the
+  exact host in `allowed_domains` (how local demo/bench sites work).
+- **Config hot-reload (v0.8.0)**: engine, strict approval, and
+  allow-private are re-read from `~/.amivera/config.json` for every
+  new session and approval check. Editing the file mid-process
+  applies immediately — no MCP server restart. `npx amivera --doctor`
+  checks Node, config, strict/SSRF posture, browsers, download dir.
 - **Snapshot / rollback** of session storage and URL, and a **screenshot
   fallback** for pages a map cannot describe.
 - **Hard sites (v0.6.0)**: page maps traverse **open shadow DOM** and
@@ -66,13 +79,16 @@ receipt for every action. No account. No telemetry.
 - **Multi-tab**: `open_tab`, `list_tabs`, `switch_tab`, `close_tab`.
   Allowed `target=_blank` popups become new tabs; the domain allowlist
   applies to every tab, and maps/actions act on the active tab.
-- **Downloads**: captured on every tab, saved to
-  `~/.amivera/downloads/<session>` (configurable via `download_dir` /
-  `AMIVERA_DOWNLOAD_DIR`), with the download URL checked against the
-  allowlist and a size cap (`max_download_bytes`, default 100 MB;
-  oversized files are deleted). `list_downloads` shows filename, path,
-  size, source URL, and status; every download gets a receipt.
-- **Few round trips (v0.7.0)**: `browse {url, allowed_domains}` opens a
+- **Downloads — gated off by default (v0.8.0)**: a session must opt in
+  with `allow_downloads: true`, or a human approves each download
+  click (one approval = one download). Captured downloads are saved
+  to `~/.amivera/downloads/<session>` (configurable via `download_dir`
+  / `AMIVERA_DOWNLOAD_DIR`), with the download URL checked against the
+  allowlist + SSRF guard and a size cap (`max_download_bytes`,
+  default 100 MB; oversized files are deleted). `list_downloads`
+  shows filename, path, size, source URL, and status; every download
+  gets a receipt.
+- **Few round trips (v0.8.0)**: `browse {url, allowed_domains}` opens a
   session, navigates, and returns the page map + `suggested_next` in
   **one call**. Action results include the updated summary `pageMap` and
   `suggested_next` (irreversible targets flagged `approvalNeeded`) by
@@ -169,7 +185,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.7.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.8.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -246,12 +262,12 @@ Start the server with `npm run mcp`, or point your MCP client at it
 
 | Tool | What it does |
 | --- | --- |
-| `browse` | **Start here**: one call — open session + navigate + page map + `suggested_next`. Optional `allowed_domains`, `engine`. |
+| `browse` | **Start here**: one call — open session + navigate + page map + `suggested_next`. Optional `allowed_domains`, `engine`, `strict_approval`, `allow_private`, `allow_downloads`. |
 | `run_steps` | Batch navigate/click/fill/wait/extract steps in one call; stops on failure/approval; per-step receipts + final map. |
-| `open_session` | Open an isolated private session. Optional `url` (navigate + map in same result), `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`. |
+| `open_session` | Open an isolated private session. Optional `url` (navigate + map in same result), `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`, `strict_approval` (default on), `allow_private` (default off), `allow_downloads` (default off). |
 | `navigate` | Go to a URL. Returns receipt + updated `pageMap` + `suggested_next` (`include_map: false` to opt out). |
 | `get_page_map` | Structured elements with stable ids/names + token estimate. Optional `detail` (`summary`/`standard`/`deep`), `section`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
-| `click_by_name` | Click by accessible name. Approval gate for irreversible actions (`approved`, or `approval_id` in strict mode). Blocked outside `allowed_domains`. |
+| `click_by_name` | Click by accessible name. Strict-by-default approval gate for irreversible actions and download clicks (`approval_id`; `approved` only if strict explicitly off). Blocked outside `allowed_domains` / on private hosts. |
 | `fill_form` | Fill fields by name/label/placeholder. |
 | `extract_text` | Structured data first, then text, labeled `untrusted_data` with provenance. |
 | `screenshot` | PNG fallback. |
@@ -259,8 +275,9 @@ Start the server with `npm run mcp`, or point your MCP client at it
 | `close_session` | Close and delete session storage. |
 | `get_receipts` | Audit log of every action. Filter: `last_n`, `status`, `action`, `success`. |
 | `explain_last_failure` | What failed last, current page state, suggested next step. |
+| `pending_approvals` | Strict-approval requests waiting for a human, with exact `--approve` commands. |
 | `list_tabs` / `open_tab` / `switch_tab` / `close_tab` | Multi-tab sessions; maps/actions act on the active tab; allowlist applies per tab. |
-| `list_downloads` | Downloads captured this session (path, size, URL, status). |
+| `list_downloads` | Downloads captured this session (path, size, URL, status). Gated off unless `allow_downloads: true` or human-approved. |
 | `wait_for` | Wait for an element name, visible text, or URL substring (dynamic content). |
 | `list_sessions` | Open sessions and engine in use. |
 | `get_engine` | Current engine choice, its source, and available choices. |
@@ -273,9 +290,10 @@ src/
   amivera.js            Core runtime: engines, sessions, budgets, approval gate, receipts
   page-map.js           In-page extraction of stable, named elements
   mcp-server.js         MCP stdio server (JSON-RPC), no framework
-  config.js             Saved engine + strict-approval choice (~/.amivera/config.json)
+  config.js             Saved engine/strict/allow-private (~/.amivera/config.json, hot-reloaded)
+  ssrf.js               Private/local/metadata host classification (SSRF guard)
   approval.js           Strict approval: pending requests, human --approve, one-time use
-  cli.js                --choose-engine / --engine / --show-config / --approve flags
+  cli.js                --choose-engine / --engine / --show-config / --approve / --doctor flags
   demo-site.js / demo.js        Local demo site + full agent task demo
   bench-site.js         Local benchmark site (shop, search, signup, article,
                         table, modal, pagination, checkout)
@@ -299,16 +317,21 @@ plain Node.js.
   bookmarks — by design. (Tabs exist for the agent, not for eyes.)
 - Websites may still block automated browsing. Amivera uses an honest
   default user-agent and does not disguise the agent.
-- The approval gate is keyword-based: a guardrail, not a guarantee. In
-  default mode `approved: true` can be set by the AI itself, so keep your
-  client's tool-permission prompts on — or enable strict approval
-  (`AMIVERA_STRICT_APPROVAL=1`), where a human approves each irreversible
-  action from the terminal (`npx amivera --approve <id>`, one-time,
-  10-minute expiry). Keep Amivera away from payments and important
-  accounts either way.
+- The approval gate is keyword-based: a guardrail, not a guarantee.
+  Strict approval is on by default, so a human approves each
+  irreversible action from the terminal (`npx amivera --approve <id>`,
+  one-time, 10-minute expiry) — but a keyword list cannot catch every
+  irreversible action. If you explicitly turn strict off,
+  `approved: true` can be set by the AI itself. Keep Amivera away
+  from payments and important accounts either way.
 - The domain allowlist blocks main-frame navigations outside the list
   (clicks, submits, redirects, popups). Subresources and iframes from
-  other domains can still load, as on the real web.
+  other **public** domains can still load, as on the real web;
+  private/local subresources are aborted by the SSRF guard.
+- SSRF guard classifies literal hosts and resolves DNS once before
+  navigate/open_tab. DNS rebinding (TOCTOU between that check and the
+  browser's own resolution) and public names that later resolve
+  private are not fully prevented.
 - Page maps cover headings and interactive elements (max 200 shown by
   default, up to 2000 with `max_elements`; larger pages report
   `totalFound`/`truncated` and keep headings, fields, and buttons

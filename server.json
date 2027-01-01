@@ -3,7 +3,7 @@
   "name": "io.github.jealousjellyfish09/amivera",
   "title": "Amivera",
   "description": "Private, local-first browser runtime for AI agents: page maps, named actions, receipts.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "repository": {
     "url": "https://github.com/jealousjellyfish09/amivera",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "amivera",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "transport": {
         "type": "stdio"
       },
@@ -38,7 +38,18 @@
         },
         {
           "name": "AMIVERA_STRICT_APPROVAL",
-          "description": "Strict approval: 1 = irreversible actions need a human to run npx amivera --approve <id>; approved=true from the AI is not enough.",
+          "description": "Strict approval: ON by default (1). Irreversible actions need a human to run npx amivera --approve <id>; approved=true from the AI is not enough. Set 0 only to explicitly opt out.",
+          "isRequired": false,
+          "format": "string",
+          "default": "1",
+          "choices": [
+            "0",
+            "1"
+          ]
+        },
+        {
+          "name": "AMIVERA_ALLOW_PRIVATE",
+          "description": "Allow localhost/private/link-local/metadata hosts. Default 0 (SSRF guard blocks them). Set 1 only for explicitly local/private targets.",
           "isRequired": false,
           "format": "string",
           "default": "0",
