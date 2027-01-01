@@ -36,7 +36,7 @@ const sessionArg = { session_id: { type: 'string', description: 'Session id from
 const TOOLS = [
   {
     name: 'open_session',
-    description: 'Open an isolated private browser session. Cookies/storage are deleted on close. Optionally restrict allowed_domains and cap max_actions.',
+    description: 'Open an isolated private browser session. Cookies/storage are deleted on close. Optionally restrict allowed_domains (enforced on navigate, link clicks, form submits, redirects, and popups) and cap max_actions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -58,10 +58,10 @@ const TOOLS = [
   },
   {
     name: 'click_by_name',
-    description: 'Click an element by its accessible name (from get_page_map). Irreversible-looking actions return approval_required unless approved=true after human approval.',
+    description: 'Click an element by its accessible name (from get_page_map). Irreversible-looking actions return approval_required. Default mode: retry with approved=true only after human approval. Strict mode (AMIVERA_STRICT_APPROVAL=1): approved=true is not enough — a human runs npx amivera --approve <id>, then retry with approval_id.',
     inputSchema: {
       type: 'object',
-      properties: { ...sessionArg, name: { type: 'string' }, approved: { type: 'boolean', description: 'Set true only after a human approved this irreversible action.' } },
+      properties: { ...sessionArg, name: { type: 'string' }, approved: { type: 'boolean', description: 'Default mode only: set true only after a human approved this irreversible action.' }, approval_id: { type: 'string', description: 'Strict mode: one-time approval id a human approved via npx amivera --approve <id>.' } },
       required: ['name'],
     },
   },
@@ -70,7 +70,7 @@ const TOOLS = [
     description: 'Fill form fields by field name/label/placeholder. Values are strings, or booleans for checkboxes.',
     inputSchema: {
       type: 'object',
-      properties: { ...sessionArg, fields: { type: 'object', description: 'Map of field name to value.' }, approved: { type: 'boolean' } },
+      properties: { ...sessionArg, fields: { type: 'object', description: 'Map of field name to value.' }, approved: { type: 'boolean' }, approval_id: { type: 'string', description: 'Strict mode one-time approval id (human: npx amivera --approve <id>).' } },
       required: ['fields'],
     },
   },
@@ -131,8 +131,8 @@ async function callTool(name, args = {}) {
     case 'open_session': return amivera.openSession(args);
     case 'navigate': return amivera.navigate(id, args.url);
     case 'get_page_map': return amivera.getPageMap(id);
-    case 'click_by_name': return amivera.clickByName(id, args.name, { approved: args.approved });
-    case 'fill_form': return amivera.fillForm(id, args.fields, { approved: args.approved });
+    case 'click_by_name': return amivera.clickByName(id, args.name, { approved: args.approved, approval_id: args.approval_id });
+    case 'fill_form': return amivera.fillForm(id, args.fields, { approved: args.approved, approval_id: args.approval_id });
     case 'extract_text': return amivera.extractText(id, { maxChars: args.max_chars });
     case 'screenshot': return amivera.screenshot(id);
     case 'snapshot_session': return amivera.snapshotSession(id);
@@ -168,7 +168,7 @@ rl.on('line', async (line) => {
         result: {
           protocolVersion: msg.params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'amivera', version: '0.5.0' },
+          serverInfo: { name: 'amivera', version: '0.5.1' },
         },
       });
     } else if (msg.method === 'ping') {

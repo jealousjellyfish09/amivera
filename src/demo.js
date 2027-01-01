@@ -57,7 +57,9 @@ try {
   });
 
   const approved = await amivera.clickByName(id, 'Place order', { approved: true });
-  show('8. Same action with human approval', { status: approved.status, diff: approved.receipt.diff });
+  show('8. Same action with human approval', approved.approvalId
+    ? { status: approved.status, note: `Strict approval is on: a human must run "npx amivera --approve ${approved.approvalId}", then retry with approval_id. Demo does not self-approve.` }
+    : { status: approved.status, diff: approved.receipt.diff });
 
   const shot = await amivera.screenshot(id);
   show('9. Screenshot fallback', { mimeType: shot.mimeType, bytes: shot.bytes });

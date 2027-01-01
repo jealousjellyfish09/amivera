@@ -5,10 +5,14 @@
  *   npx amivera --choose-engine     interactive Firefox / Chromium chooser
  *   npx amivera --engine chromium   set + save engine (firefox|chromium|chrome)
  *   npx amivera --show-config       print current choice and where it came from
+ *   npx amivera --approve <id>      human approves a strict-approval request
+ *   npx amivera --pending-approvals list strict-approval requests waiting
+ *   npx amivera --strict-approval   require human CLI approval (saved)
  *   npx amivera --help
  */
 import readline from 'node:readline';
-import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, saveConfig } from './config.js';
+import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
+import { approvePending, listPendingApprovals } from './approval.js';
 
 export function parseArgs(argv) {
   const args = [...argv];
@@ -25,6 +29,17 @@ export function parseArgs(argv) {
       if (!second) throw new Error('Usage: amivera --engine firefox|chromium');
       return { command: 'set-engine', engine: normalizeEngine(second) };
     }
+    case '--approve': {
+      if (!second) throw new Error('Usage: amivera --approve <approval-id>');
+      return { command: 'approve', approvalId: second };
+    }
+    case '--pending-approvals':
+    case 'pending-approvals':
+      return { command: 'pending-approvals' };
+    case '--strict-approval':
+      return { command: 'set-strict-approval', strict: true };
+    case '--no-strict-approval':
+      return { command: 'set-strict-approval', strict: false };
     case '--help':
     case '-h':
     case 'help':
@@ -42,6 +57,7 @@ export function formatConfig(env = process.env) {
     `Engine: ${label} (${resolved.engine})`,
     `Source: ${resolved.source}${resolved.source === 'env' ? ' (AMIVERA_ENGINE)' : ''}`,
     `Saved choice: ${config.engine || '(none yet)'}`,
+    `Strict approval: ${resolveStrictApproval({ env, config }).strict ? 'on' : 'off'} (${resolveStrictApproval({ env, config }).source})`,
     `Config file: ${config.configPath}`,
     '',
     'Change it any time:',
@@ -87,10 +103,19 @@ Usage:
   amivera --choose-engine     Choose Firefox or Chromium (Chrome engine), saved
   amivera --engine <name>     Set + save engine: firefox | chromium
   amivera --show-config       Show current engine choice and its source
+  amivera --approve <id>      Approve a strict-approval request (human only)
+  amivera --pending-approvals List strict-approval requests waiting for a human
+  amivera --strict-approval   Turn strict approval on (saved to config)
+  amivera --no-strict-approval Turn strict approval off (saved to config)
   amivera --help              This help
 
 Engine resolution: open_session engine > AMIVERA_ENGINE env > saved config
 (~/.amivera/config.json) > Firefox default.
+
+Strict approval (AMIVERA_STRICT_APPROVAL=1 or --strict-approval):
+irreversible actions return an approval id; a human runs
+"amivera --approve <id>" and the AI retries with approval_id.
+approved:true from the AI alone is not enough in strict mode.
 `;
 
 export async function runCli(argv, { env = process.env, input = process.stdin, output = process.stdout } = {}) {
@@ -114,6 +139,26 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
         throw new Error('--choose-engine needs an interactive terminal. Use "amivera --engine firefox" or "amivera --engine chromium" instead.');
       }
       await chooseEngineInteractive({ input, output, env });
+      return parsed;
+    }
+    case 'approve': {
+      const record = approvePending(parsed.approvalId, env);
+      output.write(`Approved: ${record.action} "${record.target}" (${record.id})\n`);
+      output.write('The AI can now retry once with this approval_id. It expires in 10 minutes.\n');
+      return parsed;
+    }
+    case 'pending-approvals': {
+      const pending = listPendingApprovals(env);
+      if (!pending.length) output.write('No pending approval requests.\n');
+      for (const r of pending) {
+        output.write(`${r.id}  ${r.action} "${r.target}"  ${r.url || ''}  expires ${r.expiresAt}\n`);
+      }
+      return parsed;
+    }
+    case 'set-strict-approval': {
+      const saved = saveConfig({ strictApproval: parsed.strict }, env);
+      output.write(`Strict approval ${parsed.strict ? 'ON' : 'OFF'} → ${saved.configPath}\n`);
+      if (parsed.strict) output.write('Irreversible actions will need: npx amivera --approve <id>\n');
       return parsed;
     }
     default:
