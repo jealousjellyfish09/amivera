@@ -139,7 +139,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.5.1). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.5.2). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
