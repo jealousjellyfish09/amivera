@@ -1,21 +1,21 @@
 # Amivera Baseline — page map vs ARIA snapshot vs cleaned HTML
 
-Generated 2027-01-01T16:54:42.370Z · engine: firefox ·
+Generated 2027-01-01T17:26:49.553Z · engine: firefox ·
 10 page states (the pages the 9 local benchmark tasks start from).
 
 ## Verdict
 
-Amivera's page map is **3.8% fewer tokens** than the Playwright ARIA snapshot overall, and cheaper on 4/10 pages.
+Amivera's page map is **12.2% MORE tokens** than the Playwright ARIA snapshot overall; the snapshot is cheaper on 8/10 pages. That is a real loss on token cost alone, stated plainly.
 
-Against the other baselines the page map is 39.8% fewer
-than cleaned HTML, 72.5% fewer than raw HTML, and
-155.6% more than visible text.
+Against the other baselines the page map is 29.8% fewer
+than cleaned HTML, 68% fewer than raw HTML, and
+198.1% more than visible text.
 
 Totals across all 10 page states:
 
 | Representation | Tokens |
 | --- | ---: |
-| Amivera page map | 3441 |
+| Amivera page map | 4012 |
 | Playwright ARIA snapshot | 3577 |
 | Cleaned HTML | 5713 |
 | Raw HTML | 12529 |
@@ -23,16 +23,16 @@ Totals across all 10 page states:
 
 | Page | Page map | ARIA snapshot | Cleaned HTML | Raw HTML | Visible text | Map vs ARIA |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| shop | 574 | 443 | 960 | 1639 | 172 | 29.6% more |
-| search | 371 | 418 | 822 | 1609 | 151 | 11.2% fewer |
-| signup | 363 | 248 | 687 | 1508 | 76 | 46.4% more |
-| article | 309 | 612 | 719 | 1444 | 433 | 49.5% fewer |
-| data | 281 | 506 | 481 | 1076 | 129 | 44.5% fewer |
-| modal | 320 | 241 | 478 | 1183 | 86 | 32.8% more |
-| catalog-1 | 297 | 258 | 370 | 966 | 74 | 15.1% more |
-| catalog-2 | 319 | 275 | 393 | 989 | 80 | 16% more |
-| catalog-3 | 299 | 258 | 372 | 967 | 75 | 15.9% more |
-| checkout | 308 | 318 | 431 | 1148 | 70 | 3.1% fewer |
+| shop | 676 | 443 | 960 | 1639 | 172 | 52.6% more |
+| search | 431 | 418 | 822 | 1609 | 151 | 3.1% more |
+| signup | 423 | 248 | 687 | 1508 | 76 | 70.6% more |
+| article | 358 | 612 | 719 | 1444 | 433 | 41.5% fewer |
+| data | 326 | 506 | 481 | 1076 | 129 | 35.6% fewer |
+| modal | 372 | 241 | 478 | 1183 | 86 | 54.4% more |
+| catalog-1 | 346 | 258 | 370 | 966 | 74 | 34.1% more |
+| catalog-2 | 372 | 275 | 393 | 989 | 80 | 35.3% more |
+| catalog-3 | 348 | 258 | 372 | 967 | 75 | 34.9% more |
+| checkout | 360 | 318 | 431 | 1148 | 70 | 13.2% more |
 
 ## Where Amivera wins, where it loses
 
@@ -41,7 +41,7 @@ Totals across all 10 page states:
   and wrapper structure still cost far more than a named-element map.
 - **Versus the ARIA snapshot**, the honest picture is in the table: the
   snapshot is a strong baseline — it is already a compact semantic tree.
-  The map still comes out cheaper overall here, mostly because it lists only headings and interactive elements instead of the full text tree.
+  On these pages the snapshot is cheaper, because the map pays JSON structure per element while the snapshot is terse YAML-like text.
 - **Versus visible text**, the map costs more: text is cheapest to *read*
   but cannot be clicked. Amivera's extract_text (structured data first)
   is the reading path; the map is the acting path.

@@ -15,6 +15,14 @@
  * The AI cannot approve its own request through any MCP tool —
  * approval only happens via the human CLI.
  *
+ * Pre-approved patterns (v1.1): a human may run
+ *   npx amivera --preapprove <domain> "<pattern>" [minutes]
+ * to auto-allow matching irreversible targets on that domain until
+ * expiry (default 30 min, max 24 h). Stored in config, hot-reloaded,
+ * listable/revocable by CLI only — no MCP tool can create one.
+ * A local approval web UI (npx amivera --approval-ui, 127.0.0.1 +
+ * token URL) can approve/deny pending requests; see approval-ui.js.
+ *
  * Explicit opt-out restores approved:true: open_session
  * strict_approval:false, AMIVERA_STRICT_APPROVAL=0,
  * "strictApproval": false in config, or `amivera --no-strict-approval`.
@@ -22,7 +30,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { getConfigPath } from './config.js';
+import { getConfigPath, loadConfig, saveConfig } from './config.js';
 
 export const APPROVAL_TTL_MS = 10 * 60 * 1000;
 
@@ -111,10 +119,94 @@ export function consumeApproval(id, { action, target }, env = process.env) {
     fs.rmSync(file, { force: true });
     return { ok: false, reason: 'expired' };
   }
+  if (record.status === 'denied') return { ok: false, reason: 'denied' };
   if (record.status !== 'approved') return { ok: false, reason: 'not_approved' };
   if (record.action !== action || (record.target || null) !== (target || null)) {
     return { ok: false, reason: 'mismatch' };
   }
   fs.rmSync(file, { force: true }); // one-time use
   return { ok: true, record };
+}
+
+/** Human side: deny a pending request. Called only from CLI / approval UI. */
+export function denyPending(id, env = process.env) {
+  const file = approvalPath(id, env);
+  let record;
+  try {
+    record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`No pending approval with id "${id}". Run "amivera --pending-approvals" to list requests.`);
+  }
+  record.status = 'denied';
+  record.deniedAt = new Date().toISOString();
+  fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  return record;
+}
+
+// --- Pre-approved patterns (v1.1) ---
+
+function prunePreapprovals(list, now = Date.now()) {
+  return (Array.isArray(list) ? list : []).filter(
+    (r) => r && r.domain && r.pattern && Date.parse(r.expiresAt) > now,
+  );
+}
+
+/** Active (unexpired) pre-approvals from config. Read fresh every call. */
+export function listPreapprovals(env = process.env) {
+  return prunePreapprovals(loadConfig(env).preapprovals);
+}
+
+/**
+ * Human side: pre-approve irreversible targets matching `pattern`
+ * (case-insensitive substring, or * wildcard) on `domain`
+ * (exact host or parent domain) for `minutes` (default 30, max 1440).
+ */
+export function addPreapproval({ domain, pattern, minutes = 30 }, env = process.env) {
+  const host = String(domain || '').trim().toLowerCase().replace(/^\*\./, '');
+  const pat = String(pattern || '').trim();
+  if (!host || !pat) throw new Error('Usage: amivera --preapprove <domain> "<pattern>" [minutes]');
+  const mins = Math.max(1, Math.min(1440, Number(minutes) || 30));
+  const now = Date.now();
+  const record = {
+    id: randomUUID(),
+    domain: host,
+    pattern: pat,
+    minutes: mins,
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + mins * 60000).toISOString(),
+  };
+  const next = [...listPreapprovals(env), record];
+  saveConfig({ preapprovals: next }, env);
+  return record;
+}
+
+/** Human side: revoke one pre-approval by id (or "all"). */
+export function revokePreapproval(id, env = process.env) {
+  const current = listPreapprovals(env);
+  const next = id === 'all' ? [] : current.filter((r) => r.id !== id);
+  if (next.length === current.length) {
+    throw new Error(`No active pre-approval with id "${id}". Run "amivera --preapprovals" to list them.`);
+  }
+  saveConfig({ preapprovals: next }, env);
+  return { revoked: current.length - next.length, remaining: next.length };
+}
+
+function patternMatches(pattern, target) {
+  const pat = String(pattern).toLowerCase();
+  const text = String(target || '').toLowerCase();
+  if (!pat.includes('*')) return text.includes(pat);
+  const regex = new RegExp(`^${pat.split('*').map((part) => part.replace(/[.*+?^${'${}'}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return regex.test(text);
+}
+
+/**
+ * Does an active human pre-approval cover this target on this host?
+ * Returns the matching record or null. Expired entries never match.
+ */
+export function matchPreapproval({ domain, target }, env = process.env) {
+  const host = String(domain || '').toLowerCase();
+  if (!host) return null;
+  return listPreapprovals(env).find(
+    (r) => (host === r.domain || host.endsWith(`.${r.domain}`)) && patternMatches(r.pattern, target),
+  ) || null;
 }

@@ -42,7 +42,16 @@ Examples we especially want to hear about:
   `allow_private` opt-in (navigation, subresource, redirect, popup,
   or download).
 - Downloads being saved without `allow_downloads: true` or a human
-  approval of the download click.
+  approval of the download click; uploads likewise without
+  `allow_uploads: true` or human approval (v1.1.0).
+- Pre-approved patterns (v1.1.0) being created, widened, or extended
+  by anything other than the human CLI, matching outside their
+  domain/pattern, or surviving expiry/revocation.
+- The approval web UI (v1.1.0) being reachable beyond 127.0.0.1 or
+  without its token, or approving a request other than the one shown.
+- Paused-session files (`~/.amivera/saved-sessions/`, cookies/storage)
+  being listed with their contents, written world-readable, or
+  restored into a session with wider domains than saved.
 - Config hot-reload failures: a security setting saved to
   `~/.amivera/config.json` silently not applying to new
   sessions/actions.

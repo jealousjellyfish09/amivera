@@ -1,27 +1,27 @@
 # Amivera Benchmark
 
-Generated 2027-01-01T16:54:36.336Z · engine: firefox
+Generated 2027-01-01T17:26:43.704Z · engine: firefox
 
 **9/9 tasks passed (100%)** ·
-average task 1141 ms · 39 actions total.
+average task 1313 ms · 39 actions total.
 
-Page maps cost **6819 tokens** for the page states
+Page maps cost **7952 tokens** for the page states
 these tasks touched, versus **24261 tokens** of raw
-HTML (**71.9% fewer**) and
+HTML (**67.2% fewer**) and
 **2288 tokens** of visible text
-(198% more — a map buys named, clickable elements, not just brevity; see limits).
+(247.6% more — a map buys named, clickable elements, not just brevity; see limits).
 
 | | Task | Actions | ms | Page-map tokens | Raw-HTML tokens | Visible-text tokens | Saved vs HTML |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ✅ | Find the cheapest product in the shop | 3 | 1067 | 574 | 1639 | 172 | 65% |
-| ✅ | Add a specific product via duplicate "Add to cart" buttons (stable id) | 4 | 837 | 1148 | 3291 | 351 | 65.1% |
-| ✅ | Search + category + max-price filter | 4 | 1085 | 754 | 3266 | 242 | 76.9% |
-| ✅ | Multi-step signup form (text, password, select, checkbox) | 6 | 1665 | 1226 | 4699 | 270 | 73.9% |
-| ✅ | Extract article facts from JSON-LD structured data | 2 | 451 | 309 | 1444 | 433 | 78.6% |
-| ✅ | Read a data table (top region + a specific cell) | 2 | 453 | 281 | 1076 | 129 | 73.9% |
-| ✅ | Open and close a modal dialog (disabled button refused) | 6 | 1747 | 996 | 3609 | 309 | 72.4% |
-| ✅ | Walk pagination to find an item on page 3 | 6 | 1554 | 915 | 2922 | 229 | 68.7% |
-| ✅ | Approval gate blocks checkout + account deletion until approved | 6 | 1407 | 616 | 2315 | 153 | 73.4% |
+| ✅ | Find the cheapest product in the shop | 3 | 1199 | 676 | 1639 | 172 | 58.8% |
+| ✅ | Add a specific product via duplicate "Add to cart" buttons (stable id) | 4 | 1012 | 1352 | 3291 | 351 | 58.9% |
+| ✅ | Search + category + max-price filter | 4 | 1248 | 874 | 3266 | 242 | 73.2% |
+| ✅ | Multi-step signup form (text, password, select, checkbox) | 6 | 1903 | 1420 | 4699 | 270 | 69.8% |
+| ✅ | Extract article facts from JSON-LD structured data | 2 | 727 | 358 | 1444 | 433 | 75.2% |
+| ✅ | Read a data table (top region + a specific cell) | 2 | 425 | 326 | 1076 | 129 | 69.7% |
+| ✅ | Open and close a modal dialog (disabled button refused) | 6 | 1706 | 1160 | 3609 | 309 | 67.9% |
+| ✅ | Walk pagination to find an item on page 3 | 6 | 2095 | 1066 | 2922 | 229 | 63.5% |
+| ✅ | Approval gate blocks checkout + account deletion until approved | 6 | 1506 | 720 | 2315 | 153 | 68.9% |
 
 ## Task details
 

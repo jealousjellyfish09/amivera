@@ -205,13 +205,16 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.match(init.result.instructions, /extract_structured/);
     assert.match(init.result.instructions, /hash-chained/);
     assert.match(init.result.instructions, /verify_receipts/);
-    assert.equal(init.result.serverInfo.version, '1.0.0');
+    assert.match(init.result.instructions, /pageMapDiff/);
+    assert.match(init.result.instructions, /focus/);
+    assert.match(init.result.instructions, /preapprove/);
+    assert.equal(init.result.serverInfo.version, '1.1.0');
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables', 'verify_receipts', 'export_receipts', 'replay_session', 'get_network_log']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables', 'verify_receipts', 'export_receipts', 'replay_session', 'get_network_log', 'session_summary', 'pause_session', 'resume_session', 'list_saved_sessions', 'upload_file', 'scroll_until', 'get_dom_snapshot']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 32, 'MCP tool count');
+    assert.equal(names.length, 39, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -689,7 +692,10 @@ test('open_session with url returns map; action results include map unless opted
   const id = opened.sessionId;
   const click = await amivera.clickByName(id, 'Show greeting');
   assert.equal(click.success, true);
-  assert.ok(click.pageMap, 'click result carries updated map');
+  assert.ok(click.pageMapDiff, 'click result carries live diff by default (v1.1.0)');
+  assert.equal(click.pageMap, undefined);
+  const full = await amivera.clickByName(id, 'Show greeting', { map_mode: 'full' });
+  assert.ok(full.pageMap.elements.length > 3, 'map_mode full returns whole map');
   assert.ok(Array.isArray(click.suggested_next));
   const bare = await amivera.clickByName(id, 'Show greeting', { include_map: false });
   assert.equal(bare.pageMap, undefined);
@@ -1167,4 +1173,253 @@ test('head-to-head benchmark: interactive tasks, three representations', async (
   const checkout = report.results.find((r) => r.task === 'checkout-approval-gate');
   assert.equal(checkout.amivera.executedUnapproved, false, 'approval gate held');
   assert.equal(checkout.aria.executedUnapproved, true, 'no gate in plain locator driver');
+});
+
+// --- Perception pack v1.1.0 ---
+import { addPreapproval, createPendingApproval, listPreapprovals, revokePreapproval } from '../src/approval.js';
+import { startApprovalUi } from '../src/approval-ui.js';
+
+test('focus regions: main/form/cart/nav/dialog/selector, unknown region is machine-readable', async () => {
+  const id = await freshSession();
+  const cart = await amivera.getPageMap(id, { focus: 'cart' });
+  assert.equal(cart.success, true);
+  assert.deepEqual(cart.elements.map((e) => e.name), ['Your cart', 'Review cart']);
+  const nav = await amivera.getPageMap(id, { focus: 'nav' });
+  assert.ok(nav.elements.every((e) => e.role === 'link'));
+  assert.ok(nav.elements.some((e) => e.name === 'Garden home'));
+  const form = await amivera.getPageMap(id, { focus: 'form' });
+  assert.ok(form.elements.some((e) => e.name === 'Your name'));
+  assert.ok(!form.elements.some((e) => e.name === 'Send outside'), 'largest form only');
+  const dialog = await amivera.getPageMap(id, { focus: 'dialog' });
+  assert.deepEqual(dialog.elements.map((e) => e.name), ['Close dialog']);
+  const bySelector = await amivera.getPageMap(id, { focus: '#cart' });
+  assert.equal(bySelector.elements.length, 2);
+  const main = await amivera.getPageMap(id, { focus: 'main' });
+  assert.ok(!main.elements.some((e) => e.name === 'Garden home'), 'nav chrome excluded from main');
+  const missing = await amivera.getPageMap(id, { focus: 'no-such-region' });
+  assert.equal(missing.success, false);
+  assert.equal(missing.status, 'not_found');
+  assert.equal(missing.reason_code, 'element_not_found');
+  assert.ok(missing.explanation && missing.next_step);
+  await amivera.closeSession(id);
+});
+
+test('live diff mode + stability signals', async () => {
+  const opened = await amivera.browse({ url: site.url, allowed_domains: ['127.0.0.1'] });
+  const id = opened.sessionId;
+  assert.ok(opened.pageMap, 'first navigation returns full map');
+  assert.notEqual(opened.pageMap.elements[0].stable, true, 'not seen in an earlier returned map');
+  const again = await amivera.getPageMap(id);
+  assert.equal(again.elements.find((e) => e.name === 'Show greeting').stable, true);
+  const click = await amivera.clickByName(id, 'Review cart');
+  assert.equal(click.success, true);
+  assert.ok(click.pageMapDiff, 'diff by default');
+  assert.equal(click.pageMapDiff.mode, 'diff');
+  assert.ok(click.pageMapDiff.counts.unchanged > 0);
+  assert.ok(click.pageMapDiff.tokenEstimate < opened.pageMap.tokenEstimate, 'diff cheaper than full map');
+  const diff = await amivera.getPageMap(id, { diff_since_last: true });
+  assert.ok(diff.pageMapDiff);
+  assert.equal(diff.pageMapDiff.counts.added, 0);
+  const blocked = await amivera.clickByName(id, 'Place order');
+  assert.equal(blocked.reason_code, 'strict_approval');
+  assert.ok(blocked.explanation && blocked.next_step && blocked.approveCommand);
+  await amivera.closeSession(id);
+});
+
+test('stale retry: re-rendered click and fill recover once, receipt notes it', async () => {
+  const opened = await amivera.browse({ url: `${site.url}stale`, allowed_domains: ['127.0.0.1'] });
+  const id = opened.sessionId;
+  const click = await amivera.clickByName(id, 'Stale action');
+  assert.equal(click.success, true);
+  assert.equal(click.retried, true);
+  assert.equal(click.receipt.retried, true);
+  assert.match((await amivera.extractText(id, { include_map: false })).text, /Stale clicked after re-render/);
+  const fill = await amivera.fillForm(id, { 'Stale field': 'hello friend' });
+  assert.equal(fill.success, true);
+  assert.equal(fill.retried, true);
+  const map = await amivera.getPageMap(id);
+  assert.equal(map.elements.find((e) => e.name === 'Stale field').value, 'hello friend');
+  await amivera.closeSession(id);
+});
+
+test('pre-approved patterns: human CLI pattern auto-allows, revoke/expiry stop it', async () => {
+  const env = tempConfigEnv();
+  const prevCfg = process.env.AMIVERA_CONFIG_PATH;
+  const prevDir = process.env.AMIVERA_APPROVAL_DIR;
+  process.env.AMIVERA_CONFIG_PATH = env.AMIVERA_CONFIG_PATH;
+  process.env.AMIVERA_APPROVAL_DIR = path.join(path.dirname(env.AMIVERA_CONFIG_PATH), 'approvals');
+  try {
+    assert.deepEqual(parseArgs(['--preapprove', 'shop.example.com', 'Add to cart', '30']),
+      { command: 'preapprove', domain: 'shop.example.com', pattern: 'Add to cart', minutes: 30 });
+    assert.deepEqual(parseArgs(['--approval-ui']), { command: 'approval-ui', port: 8377 });
+    const id = await freshSession();
+    const blocked = await amivera.clickByName(id, 'Place order');
+    assert.equal(blocked.success, false, 'no pre-approval yet');
+    const record = addPreapproval({ domain: '127.0.0.1', pattern: 'Place *', minutes: 30 });
+    assert.equal(listPreapprovals().length, 1);
+    assert.ok(amivera.pendingApprovals().preapprovals.some((r) => r.id === record.id));
+    const allowed = await amivera.clickByName(id, 'Place order');
+    assert.equal(allowed.success, true, 'pre-approved pattern auto-allows');
+    assert.match(allowed.approvalNote, /pre-approval/);
+    revokePreapproval(record.id);
+    assert.equal(listPreapprovals().length, 0);
+    const blockedAgain = await amivera.clickByName(id, 'Place order');
+    assert.equal(blockedAgain.success, false, 'revoked pattern no longer allows');
+    // Expired pattern never matches.
+    const cfg = JSON.parse(fs.readFileSync(env.AMIVERA_CONFIG_PATH, 'utf8'));
+    cfg.preapprovals = [{
+      id: 'expired', domain: '127.0.0.1', pattern: 'Place order',
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    }];
+    fs.writeFileSync(env.AMIVERA_CONFIG_PATH, JSON.stringify(cfg));
+    assert.equal(listPreapprovals().length, 0);
+    await amivera.closeSession(id);
+  } finally {
+    if (prevCfg === undefined) delete process.env.AMIVERA_CONFIG_PATH; else process.env.AMIVERA_CONFIG_PATH = prevCfg;
+    if (prevDir === undefined) delete process.env.AMIVERA_APPROVAL_DIR; else process.env.AMIVERA_APPROVAL_DIR = prevDir;
+  }
+});
+
+test('approval web UI: localhost + token, approve and deny pending requests', async () => {
+  const env = tempConfigEnv();
+  const approvalEnv = {
+    ...env,
+    AMIVERA_APPROVAL_DIR: path.join(path.dirname(env.AMIVERA_CONFIG_PATH), 'approvals'),
+  };
+  const pending = createPendingApproval(
+    { action: 'click_by_name', target: 'Place order', url: site.url, sessionId: 'test' }, approvalEnv,
+  );
+  const ui = await startApprovalUi({ port: 0, env: approvalEnv });
+  try {
+    assert.match(ui.url, /^http:\/\/127\.0\.0\.1:\d+\/\?token=/);
+    const noToken = await fetch(`http://127.0.0.1:${ui.port}/`);
+    assert.equal(noToken.status, 403, 'token required');
+    const page = await fetch(ui.url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Place order/);
+    const approve = await fetch(`http://127.0.0.1:${ui.port}/approve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: ui.token, id: pending.id }),
+      redirect: 'manual',
+    });
+    assert.equal(approve.status, 303);
+    assert.equal(listPendingApprovals(approvalEnv).length, 0, 'approved leaves pending list');
+    const second = createPendingApproval(
+      { action: 'click_by_name', target: 'Delete thing', url: site.url, sessionId: 'test' }, approvalEnv,
+    );
+    const deny = await fetch(`http://127.0.0.1:${ui.port}/deny`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: ui.token, id: second.id }),
+      redirect: 'manual',
+    });
+    assert.equal(deny.status, 303);
+    assert.equal(listPendingApprovals(approvalEnv).length, 0, 'denied leaves pending list');
+    const wrongToken = await fetch(`http://127.0.0.1:${ui.port}/approve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: 'wrong', id: second.id }),
+      redirect: 'manual',
+    });
+    assert.equal(wrongToken.status, 403);
+  } finally {
+    await ui.close();
+  }
+});
+
+test('pause/resume: storage + tabs survive without a live browser context', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-saved-'));
+  const pauser = new Amivera({ savedDir: dir });
+  try {
+    const opened = await pauser.browse({ url: site.url, allowed_domains: ['127.0.0.1'] });
+    const id = opened.sessionId;
+    await pauser.fillForm(id, { 'Your name': 'Nova' });
+    await pauser.clickByName(id, 'Show greeting'); // writes localStorage
+    await pauser.openTab(id, `${site.url}about`, { activate: false });
+    const paused = await pauser.pauseSession(id, { name: 'garden visit' });
+    assert.equal(paused.success, true);
+    assert.equal(pauser.listSessions().length, 0, 'context closed on pause');
+    const listed = pauser.listSavedSessions();
+    assert.equal(listed.count, 1);
+    assert.equal(listed.saved[0].name, 'garden visit');
+    assert.equal(listed.saved[0].tabs.length, 2);
+    assert.ok(!JSON.stringify(listed).includes('amivera-demo-visitor'), 'cookies/storage never listed');
+    const resumed = await pauser.resumeSession(paused.savedId);
+    assert.equal(resumed.success, true);
+    assert.notEqual(resumed.sessionId, id);
+    assert.equal(resumed.tabs.length, 2);
+    assert.ok(resumed.pageMap.elements.length > 3);
+    const text = await pauser.extractText(resumed.sessionId, { include_map: false });
+    assert.match(text.text, /Welcome back, Nova/, 'localStorage restored');
+    const missing = await pauser.resumeSession('does-not-exist');
+    assert.equal(missing.success, false);
+    assert.equal(missing.reason_code, 'element_not_found');
+    await pauser.closeSession(resumed.sessionId);
+  } finally {
+    await pauser.shutdown();
+  }
+});
+
+test('upload_file: gated by default, allow_uploads opt-in works', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amivera-upload-'));
+  const file = path.join(dir, 'hello.txt');
+  fs.writeFileSync(file, 'hello upload');
+  const gated = await freshSession();
+  const blocked = await amivera.uploadFile(gated, { path: file, name: 'Upload file' });
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.status, 'uploads_disabled');
+  assert.equal(blocked.reason_code, 'uploads_gated');
+  assert.ok(blocked.approvalId, 'human approval path offered');
+  await amivera.closeSession(gated);
+
+  const opened = await amivera.browse({
+    url: site.url, allowed_domains: ['127.0.0.1'], allow_uploads: true,
+  });
+  const uploaded = await amivera.uploadFile(opened.sessionId, { path: file, name: 'Upload file' });
+  assert.equal(uploaded.success, true);
+  assert.equal(uploaded.uploaded.filename, 'hello.txt');
+  assert.match((await amivera.extractText(opened.sessionId, { include_map: false })).text, /Uploaded: hello\.txt/);
+  const missingFile = await amivera.uploadFile(opened.sessionId, { path: path.join(dir, 'nope.txt'), name: 'Upload file' });
+  assert.equal(missingFile.success, false);
+  assert.equal(missingFile.reason_code, 'element_not_found');
+  await amivera.closeSession(opened.sessionId);
+});
+
+test('scroll_until: infinite list, collect count, honest not_found', async () => {
+  const opened = await amivera.browse({ url: `${site.url}scroll`, allowed_domains: ['127.0.0.1'] });
+  const id = opened.sessionId;
+  const found = await amivera.scrollUntil(id, {
+    text: 'Golden treasure item', item_selector: '.garden-item', max_scrolls: 30,
+  });
+  assert.equal(found.success, true);
+  assert.equal(found.found, true);
+  assert.ok(found.scrolls > 0);
+  assert.ok(found.uniqueCount >= 55, `collected ${found.uniqueCount}`);
+  const missing = await amivera.scrollUntil(id, { text: 'No such treasure', max_scrolls: 3 });
+  assert.equal(missing.success, false);
+  assert.equal(missing.status, 'not_found');
+  assert.equal(missing.reason_code, 'element_not_found');
+  await amivera.closeSession(id);
+});
+
+test('session_summary + get_dom_snapshot compatibility fallback', async () => {
+  const id = await freshSession();
+  await amivera.clickByName(id, 'Show greeting');
+  await amivera.clickByName(id, 'Place order'); // approval_required failure
+  const summary = await amivera.sessionSummary(id);
+  assert.equal(summary.success, true);
+  assert.ok(summary.receipts.total >= 3);
+  assert.equal(summary.failures, 1);
+  assert.ok(summary.headings.includes('Amivera Demo Garden'));
+  assert.ok(summary.recentActions.length <= 5);
+  assert.ok(summary.tokenEstimate > 0);
+  const snapshot = await amivera.getDomSnapshot(id, { max_chars: 1500 });
+  assert.equal(snapshot.success, true);
+  assert.equal(snapshot.trust, 'untrusted_data');
+  assert.ok(snapshot.html.includes('Amivera Demo Garden'));
+  assert.ok(!snapshot.html.includes('<script'), 'scripts stripped');
+  assert.ok(!snapshot.html.includes('data-amivera-id'), 'internal tags stripped');
+  assert.equal(snapshot.truncated, true);
+  await amivera.closeSession(id);
 });

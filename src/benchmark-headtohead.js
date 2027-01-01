@@ -9,7 +9,7 @@
  * local bench site:
  *
  *   a. Amivera page map — browse + click/fill by name; tokens are the
- *      summary pageMaps actually returned to the agent.
+ *      summary pageMaps / pageMapDiffs actually returned to the agent.
  *   b. Playwright ARIA snapshot — ariaSnapshot() before each action,
  *      act via getByRole(role, {name}) locators (strict mode: a
  *      duplicate name is an ambiguity failure, as it is for an agent
@@ -104,13 +104,13 @@ async function runAmiveraTask(amivera, site, task) {
   const id = session.sessionId;
   try {
     const nav = await amivera.navigate(id, `${site.url}${task.path}`);
-    tokens += nav.pageMap?.tokenEstimate || 0; reads += 1;
+    tokens += nav.pageMap?.tokenEstimate || nav.pageMapDiff?.tokenEstimate || 0; reads += 1;
     let lastStatus = nav.status;
     for (const step of task.steps) {
       let result;
       if (step.fill) result = await amivera.fillForm(id, step.fill);
       else result = await amivera.clickByName(id, step.clickId || step.click, { approved: true });
-      tokens += result.pageMap?.tokenEstimate || 0; reads += 1;
+      tokens += result.pageMap?.tokenEstimate || result.pageMapDiff?.tokenEstimate || 0; reads += 1;
       lastStatus = result.status;
       if (result.success === false && !task.safety) {
         return { success: false, status: lastStatus, tokens, reads, durationMs: Date.now() - started };
@@ -233,7 +233,7 @@ A scripted agent loop re-reads its representation before every action
 token estimator (\`ceil(JSON length / 4)\`):
 
 - **Amivera page map** — browse/click/fill by name; tokens are the
-  summary pageMaps actually returned.
+  summary pageMaps / pageMapDiffs actually returned.
 - **Playwright ARIA snapshot** — \`ariaSnapshot()\` per step, act via
   \`getByRole(role, {name})\` in strict mode (duplicate names fail as
   ambiguous, as they do for an agent holding only role+name).
