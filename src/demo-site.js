@@ -169,7 +169,7 @@ const PRODUCT = `<!doctype html>
 <meta property="product:price:currency" content="USD">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"Product","name":"Amivera Lantern",
- "description":"A warm little lantern for AI friends.","sku":"AMI-LANT-1",
+ "description":"A warm little lantern for AI friends. It glows softly on a desk, charges over USB, remembers its last brightness, and keeps a small honest log of every evening it lit. The shell is recycled aluminium, the diffuser is frosted, and the battery lasts twelve hours on low. Designed to be repaired with ordinary tools, not replaced.","sku":"AMI-LANT-1",
  "offers":{"@type":"Offer","price":"42.50","priceCurrency":"USD",
  "availability":"https://schema.org/InStock","url":"/product"}}
 </script></head>
