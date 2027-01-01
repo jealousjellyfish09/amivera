@@ -1,21 +1,21 @@
 # Amivera Baseline — page map vs ARIA snapshot vs cleaned HTML
 
-Generated 2027-01-01T09:59:35.525Z · engine: firefox ·
+Generated 2027-01-01T16:54:42.370Z · engine: firefox ·
 10 page states (the pages the 9 local benchmark tasks start from).
 
 ## Verdict
 
-Amivera's page map is **8.5% fewer tokens** than the Playwright ARIA snapshot overall, and cheaper on 4/10 pages.
+Amivera's page map is **3.8% fewer tokens** than the Playwright ARIA snapshot overall, and cheaper on 4/10 pages.
 
-Against the other baselines the page map is 42.7% fewer
-than cleaned HTML, 73.9% fewer than raw HTML, and
-143.2% more than visible text.
+Against the other baselines the page map is 39.8% fewer
+than cleaned HTML, 72.5% fewer than raw HTML, and
+155.6% more than visible text.
 
 Totals across all 10 page states:
 
 | Representation | Tokens |
 | --- | ---: |
-| Amivera page map | 3273 |
+| Amivera page map | 3441 |
 | Playwright ARIA snapshot | 3577 |
 | Cleaned HTML | 5713 |
 | Raw HTML | 12529 |
@@ -23,16 +23,16 @@ Totals across all 10 page states:
 
 | Page | Page map | ARIA snapshot | Cleaned HTML | Raw HTML | Visible text | Map vs ARIA |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| shop | 557 | 443 | 960 | 1639 | 172 | 25.7% more |
-| search | 355 | 418 | 822 | 1609 | 151 | 15.1% fewer |
-| signup | 347 | 248 | 687 | 1508 | 76 | 39.9% more |
-| article | 292 | 612 | 719 | 1444 | 433 | 52.3% fewer |
-| data | 264 | 506 | 481 | 1076 | 129 | 47.8% fewer |
-| modal | 303 | 241 | 478 | 1183 | 86 | 25.7% more |
-| catalog-1 | 280 | 258 | 370 | 966 | 74 | 8.5% more |
-| catalog-2 | 302 | 275 | 393 | 989 | 80 | 9.8% more |
-| catalog-3 | 282 | 258 | 372 | 967 | 75 | 9.3% more |
-| checkout | 291 | 318 | 431 | 1148 | 70 | 8.5% fewer |
+| shop | 574 | 443 | 960 | 1639 | 172 | 29.6% more |
+| search | 371 | 418 | 822 | 1609 | 151 | 11.2% fewer |
+| signup | 363 | 248 | 687 | 1508 | 76 | 46.4% more |
+| article | 309 | 612 | 719 | 1444 | 433 | 49.5% fewer |
+| data | 281 | 506 | 481 | 1076 | 129 | 44.5% fewer |
+| modal | 320 | 241 | 478 | 1183 | 86 | 32.8% more |
+| catalog-1 | 297 | 258 | 370 | 966 | 74 | 15.1% more |
+| catalog-2 | 319 | 275 | 393 | 989 | 80 | 16% more |
+| catalog-3 | 299 | 258 | 372 | 967 | 75 | 15.9% more |
+| checkout | 308 | 318 | 431 | 1148 | 70 | 3.1% fewer |
 
 ## Where Amivera wins, where it loses
 

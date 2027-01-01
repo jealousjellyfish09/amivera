@@ -9,6 +9,7 @@
  *   npx amivera --pending-approvals list strict-approval requests waiting
  *   npx amivera --strict-approval   require human CLI approval (saved)
  *   npx amivera --print-config <client>  MCP config snippet for your AI client
+ *   npx amivera init <client>      write/merge MCP config into the client config file (backup first)
  *   npx amivera --doctor            health/config/browser check
  *   npx amivera --help
  */
@@ -52,6 +53,18 @@ export function parseArgs(argv) {
     case 'print-config': {
       if (!second) throw new Error(`Usage: amivera --print-config <${CONFIG_CLIENTS.join('|')}>`);
       return { command: 'print-config', client: normalizeClient(second) };
+    }
+    case 'init':
+    case '--init': {
+      if (!second) throw new Error(`Usage: amivera init <${CONFIG_CLIENTS.join('|')}> [--dry-run] [--path <file>]`);
+      const rest = args.slice(2);
+      const pathAt = rest.indexOf('--path');
+      return {
+        command: 'init',
+        client: normalizeClient(second),
+        dryRun: rest.includes('--dry-run'),
+        path: pathAt >= 0 ? rest[pathAt + 1] : null,
+      };
     }
     case '--help':
     case '-h':
@@ -116,6 +129,108 @@ export function printConfig(clientName) {
         '// One-time browser download: npx playwright install firefox',
       ].join('\n');
   }
+}
+
+/** Where each client's config file lives (init writes/merges there). */
+export function clientConfigPath(clientName, { env = process.env, cwd = process.cwd(), platform = process.platform } = {}) {
+  const client = normalizeClient(clientName);
+  const home = env.HOME || os.homedir();
+  switch (client) {
+    case 'claude-desktop':
+      if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
+      if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json');
+      return path.join(home, '.config', 'Claude', 'claude_desktop_config.json');
+    case 'cursor':
+      return path.join(home, '.cursor', 'mcp.json');
+    case 'vscode':
+      return path.join(cwd, '.vscode', 'mcp.json');
+    case 'opencode':
+      return path.join(cwd, 'opencode.json');
+    default:
+      return null; // claude-code / generic: print-only, no safe file to merge
+  }
+}
+
+/** The config fragment init merges in for a client. */
+export function clientConfigFragment(clientName) {
+  const client = normalizeClient(clientName);
+  const server = { command: 'npx', args: ['-y', 'amivera'] };
+  switch (client) {
+    case 'vscode': return { servers: { amivera: { type: 'stdio', ...server } } };
+    case 'opencode':
+      return { $schema: 'https://opencode.ai/config.json', mcp: { amivera: { type: 'local', command: ['npx', '-y', 'amivera'], enabled: true } } };
+    default: return { mcpServers: { amivera: server } };
+  }
+}
+
+function deepMerge(base, fragment) {
+  const out = { ...(base && typeof base === 'object' && !Array.isArray(base) ? base : {}) };
+  for (const [key, value] of Object.entries(fragment)) {
+    out[key] = value && typeof value === 'object' && !Array.isArray(value)
+      ? deepMerge(out[key], value)
+      : value;
+  }
+  return out;
+}
+
+/**
+ * init <client>: write/merge the Amivera MCP entry into the client's
+ * config file where that is safe (claude-desktop, cursor, vscode,
+ * opencode), backing up any existing file first. Invalid existing
+ * JSON is never overwritten — the snippet is printed instead.
+ * claude-code and generic are print-only (no safe file to merge).
+ * --dry-run reports the path and merged JSON without writing.
+ */
+export function initClient(clientName, { env = process.env, cwd = process.cwd(), platform = process.platform, dryRun = false, path: pathOverride = null } = {}) {
+  const client = normalizeClient(clientName);
+  const fragment = clientConfigFragment(client);
+  const target = pathOverride ? path.resolve(cwd, pathOverride) : clientConfigPath(client, { env, cwd, platform });
+  if (!target) {
+    return {
+      client, action: 'print-only', path: null,
+      note: client === 'claude-code'
+        ? 'Claude Code manages its own config; run the command below instead of editing a file.'
+        : 'Generic client: paste the snippet into your client config.',
+      snippet: printConfig(client),
+    };
+  }
+  let existing = {};
+  let existed = false;
+  if (fs.existsSync(target)) {
+    existed = true;
+    const raw = fs.readFileSync(target, 'utf8');
+    if (raw.trim()) {
+      try {
+        existing = JSON.parse(raw);
+      } catch {
+        return {
+          client, action: 'refused-invalid-json', path: target,
+          note: `${target} exists but is not valid JSON (comments/trailing commas?). Amivera will not overwrite it. Fix it or merge this snippet by hand:`,
+          snippet: printConfig(client),
+        };
+      }
+    }
+  }
+  const merged = deepMerge(existing, fragment);
+  const json = `${JSON.stringify(merged, null, 2)}\n`;
+  const already = existed && JSON.stringify(existing) === JSON.stringify(merged);
+  if (dryRun) {
+    return { client, action: already ? 'already-configured' : 'dry-run', path: target, json, note: 'Dry run: nothing written.' };
+  }
+  if (already) {
+    return { client, action: 'already-configured', path: target, note: 'Amivera entry already present and identical; nothing changed.' };
+  }
+  let backup = null;
+  if (existed) {
+    backup = `${target}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    fs.copyFileSync(target, backup);
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, json);
+  return {
+    client, action: existed ? 'merged' : 'created', path: target, backup,
+    note: 'One-time browser download if needed: npx playwright install firefox. Restart the client to pick up the new MCP server.',
+  };
 }
 
 export function formatConfig(env = process.env) {
@@ -185,6 +300,9 @@ export async function doctorReport(env = process.env) {
   const allowPrivate = resolveAllowPrivate({ env, config });
   lines.push(`${allowPrivate.allowPrivate ? 'WARN' : 'OK  '} SSRF guard: private/local/metadata hosts ${allowPrivate.allowPrivate ? 'ALLOWED' : 'blocked'} (allowPrivate source: ${allowPrivate.source})`);
   lines.push('OK   Downloads: gated off by default (allow_downloads:true per session, or human approval)');
+  lines.push(`OK   Failure screenshots: ${env.AMIVERA_FAILURE_SCREENSHOTS === '0' ? 'OFF' : 'on failure'} (${env.AMIVERA_FAILURE_DIR || path.join(os.homedir(), '.amivera', 'failures')})`);
+  lines.push('OK   Receipts: hash-chained per session (verify_receipts / export_receipts / replay_session)');
+  lines.push('OK   Network/console capture: opt-in per session (capture_network / capture_console), secrets redacted');
   try {
     const { chromium, firefox } = await import('playwright');
     for (const [name, type] of [['firefox', firefox], ['chromium', chromium]]) {
@@ -222,6 +340,7 @@ Usage:
   amivera --no-strict-approval Turn strict approval OFF (saved; opt-out)
   amivera --doctor            Check Node, config, strict/SSRF posture, browsers, download dir
   amivera --print-config <client>  Print MCP config: claude-desktop | claude-code | cursor | vscode | opencode | generic
+  amivera init <client>       Write/merge MCP config into the client file (backup first; --dry-run to preview, --path <file> to override)
   amivera --help              This help
 
 Engine resolution: open_session engine > AMIVERA_ENGINE env > saved config
@@ -290,6 +409,21 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
     case 'print-config':
       output.write(`${printConfig(parsed.client)}\n`);
       return parsed;
+    case 'init': {
+      const result = initClient(parsed.client, { env, dryRun: parsed.dryRun, path: parsed.path });
+      if (result.action === 'print-only' || result.action === 'refused-invalid-json') {
+        output.write(`${result.note}\n${result.snippet}\n`);
+      } else if (result.action === 'dry-run') {
+        output.write(`Dry run — would write ${result.path}:\n${result.json}`);
+      } else if (result.action === 'already-configured') {
+        output.write(`Already configured: ${result.path}\n${result.note}\n`);
+      } else {
+        output.write(`${result.action === 'created' ? 'Created' : 'Merged into'} ${result.path}\n`);
+        if (result.backup) output.write(`Backup of previous file: ${result.backup}\n`);
+        output.write(`${result.note}\n`);
+      }
+      return { ...parsed, result };
+    }
     case 'set-strict-approval': {
       const saved = saveConfig({ strictApproval: parsed.strict }, env);
       output.write(`Strict approval ${parsed.strict ? 'ON' : 'OFF'} → ${saved.configPath}\n`);

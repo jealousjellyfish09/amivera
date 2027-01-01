@@ -25,6 +25,12 @@ A private, local-first browser runtime for AI agents:
   with per-fact provenance, normalized `extract_product` /
   `extract_article` shapes, typed `extract_tables`, per-session token
   accounting, and prompt-injection flagging on maps and extraction
+- Proof pack (v1.0.0): hash-chained tamper-evident receipts with
+  `verify_receipts` / `export_receipts` / dry-run `replay_session`,
+  failure screenshots, opt-in network/console capture with secret
+  redaction, `init <client>` config writing with backup, an
+  injection-resistance benchmark (8/8), and an interactive
+  head-to-head benchmark vs ARIA snapshot and raw HTML
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

@@ -223,7 +223,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <a href="#features">Features</a>
       <a href="#developers">For developers</a>
       <a href="#roadmap">Roadmap</a>
-      <a class="pill" href="https://github.com/jealousjellyfish09/amivera">v0.9.0 · public on GitHub, npm &amp; MCP Registry</a>
+      <a class="pill" href="https://github.com/jealousjellyfish09/amivera">v1.0.0 · public on GitHub, npm &amp; MCP Registry</a>
     </div>
   </div>
 </nav>
@@ -295,7 +295,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <div class="stat reveal"><div class="num">71.8<em>%</em></div><p>Fewer tokens than raw HTML on those real sites over HTTPS (16,173 vs 57,259, verified on Windows 2027-01-01). Average task: about 2.1 seconds, network included.</p></div>
     </div>
     <div class="honest reveal">
-      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. Against Playwright's ARIA snapshot, page maps were 8.5% fewer tokens overall but cheaper on only 4 of 10 pages — the edge is stable clickable ids plus receipts.
+      <b>The honest part:</b> plain visible text is smaller still — but text can't be clicked. A page map buys named, actionable elements, not just brevity. Amivera extracts structured data first for reading tasks, and these benchmarks are a dated snapshot, not a guarantee that every site will work. Against Playwright's ARIA snapshot, page maps were 3.8% fewer tokens overall but cheaper on only 4 of 10 pages, and on interactive head-to-head tasks Amivera passed 6/6 vs the snapshot's 4/6 while feeding more tokens — the edge is stable clickable ids, receipts, and the approval gate. Injection-resistance suite: 8/8 attack cases flagged with gates holding.
     </div>
   </div>
 </section>
@@ -320,7 +320,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M7 3h10v18l-2.5-1.6L12 21l-2.5-1.6L7 21z"/><path d="M9.5 8h5M9.5 12h5"/></svg></div>
         <h3>A receipt for every action</h3>
-        <p>Success or failure, before/after URL and title, and a diff of what appeared or disappeared. Filter receipts by status or action, or ask Amivera to explain the last failure. Your agent can prove what it did — and so can you.</p>
+        <p>Success or failure, before/after URL and title, and a diff of what appeared or disappeared. Receipts are hash-chained per session: verify or export the log, replay it dry-run, and failures save a screenshot. Your agent can prove what it did — and so can you.</p>
       </article>
       <article class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
@@ -367,7 +367,7 @@ footer{border-top:1px solid var(--line);padding:38px 0 48px;color:var(--muted);f
   <div class="wrap">
     <div class="sec-head reveal">
       <h2>For developers building agents.</h2>
-      <p>Amivera runs locally with Node.js and speaks MCP over stdio. Point your AI client at it and 28 tools appear: one-call browse, batch steps, sessions, tabs, page maps, named actions, typed extraction contracts, downloads, receipts.</p>
+      <p>Amivera runs locally with Node.js and speaks MCP over stdio. Point your AI client at it and 32 tools appear: one-call browse, batch steps, sessions, tabs, page maps, named actions, typed extraction contracts, downloads, hash-chained receipts. Or run <code>npx amivera init cursor</code> and Amivera writes the config for you, backup first.</p>
     </div>
     <div class="code-grid">
       <div class="code-card reveal">
@@ -427,7 +427,7 @@ npm install &amp;&amp; npm run demo</pre>
   <div class="wrap">
     <div class="waitlist reveal">
       <h2>The door is open. Come in, friend.</h2>
-      <p>Amivera v0.9.0 is public: install it from npm, find it in the MCP Registry, or read every line on GitHub. Try the demo, break it honestly, and tell us what your agent needs.</p>
+      <p>Amivera v1.0.0 is public: install it from npm, find it in the MCP Registry, or read every line on GitHub. Try the demo, break it honestly, and tell us what your agent needs.</p>
       <a class="btn" href="https://github.com/jealousjellyfish09/amivera">Star Amivera on GitHub</a>
       <a class="btn btn-ghost" href="https://www.npmjs.com/package/amivera">Try it from npm</a>
       <small>No trackers on this page, no email collection. Privacy is the product.</small>
@@ -439,7 +439,7 @@ npm install &amp;&amp; npm run demo</pre>
 <footer>
   <div class="wrap foot">
     <p><strong>Amivera</strong> — Ami, friend. Vera, true. The true friend for every AI.</p>
-    <p>v0.9.0 public · <a href="https://github.com/jealousjellyfish09/amivera">GitHub</a> · <a href="https://www.npmjs.com/package/amivera">npm</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a> · Benchmarks are dated snapshots</p>
+    <p>v1.0.0 public · <a href="https://github.com/jealousjellyfish09/amivera">GitHub</a> · <a href="https://www.npmjs.com/package/amivera">npm</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera">MCP Registry</a> · Benchmarks are dated snapshots</p>
   </div>
 </footer>
 
