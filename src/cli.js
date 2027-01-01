@@ -7,6 +7,10 @@
  *   npx amivera --show-config       print current choice and where it came from
  *   npx amivera --approve <id>      human approves a strict-approval request
  *   npx amivera --pending-approvals list strict-approval requests waiting
+ *   npx amivera --approval-ui [port] local approval web UI (127.0.0.1 + token)
+ *   npx amivera --preapprove <domain> "<pattern>" [minutes]
+ *   npx amivera --preapprovals      list active pre-approved patterns
+ *   npx amivera --revoke-preapproval <id|all>
  *   npx amivera --strict-approval   require human CLI approval (saved)
  *   npx amivera --print-config <client>  MCP config snippet for your AI client
  *   npx amivera init <client>      write/merge MCP config into the client config file (backup first)
@@ -18,7 +22,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ENGINE_CHOICES, loadConfig, normalizeEngine, resolveAllowPrivate, resolveEngine, resolveStrictApproval, saveConfig } from './config.js';
-import { approvePending, listPendingApprovals } from './approval.js';
+import { addPreapproval, approvePending, listPendingApprovals, listPreapprovals, revokePreapproval } from './approval.js';
+import { startApprovalUi } from './approval-ui.js';
 
 export function parseArgs(argv) {
   const args = [...argv];
@@ -42,6 +47,28 @@ export function parseArgs(argv) {
     case '--pending-approvals':
     case 'pending-approvals':
       return { command: 'pending-approvals' };
+    case '--approval-ui':
+    case 'approval-ui': {
+      const port = second ? Number(second) : 8377;
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error('Usage: amivera --approval-ui [port]');
+      }
+      return { command: 'approval-ui', port };
+    }
+    case '--preapprove':
+    case 'preapprove': {
+      const [, domain, pattern, minutes] = args;
+      if (!domain || !pattern) throw new Error('Usage: amivera --preapprove <domain> "<pattern>" [minutes]');
+      return { command: 'preapprove', domain, pattern, minutes: minutes ? Number(minutes) : 30 };
+    }
+    case '--preapprovals':
+    case 'preapprovals':
+      return { command: 'preapprovals' };
+    case '--revoke-preapproval':
+    case 'revoke-preapproval': {
+      if (!second) throw new Error('Usage: amivera --revoke-preapproval <id|all>');
+      return { command: 'revoke-preapproval', id: second };
+    }
     case '--doctor':
     case 'doctor':
       return { command: 'doctor' };
@@ -244,6 +271,7 @@ export function formatConfig(env = process.env) {
     `Strict approval: ${resolveStrictApproval({ env, config }).strict ? 'on' : 'off'} (${resolveStrictApproval({ env, config }).source})${resolveStrictApproval({ env, config }).source === 'default' ? ' — on by default since v0.8.0' : ''}`,
     `Allow private/local hosts: ${resolveAllowPrivate({ env, config }).allowPrivate ? 'yes' : 'no'} (${resolveAllowPrivate({ env, config }).source}) — SSRF guard blocks localhost/private/metadata by default`,
     'Config hot-reload: edits apply to new sessions/actions without restarting the MCP server.',
+    `Pre-approved patterns: ${listPreapprovals(env).length} active (amivera --preapprovals)`,
     `Config file: ${config.configPath}`,
     '',
     'Change it any time:',
@@ -323,7 +351,11 @@ export async function doctorReport(env = process.env) {
     lines.push(`FAIL Download dir: ${downloadDir} (${String(err?.message || err).split('\n')[0]})`);
   }
   const pending = listPendingApprovals(env);
-  lines.push(`OK   Pending approvals: ${pending.length}${pending.length ? ` — approve with: npx amivera --approve ${pending[0].id}` : ''}`);
+  lines.push(`OK   Pending approvals: ${pending.length}${pending.length ? ` — approve with: npx amivera --approve ${pending[0].id} or npx amivera --approval-ui` : ''}`);
+  const pre = listPreapprovals(env);
+  lines.push(`${pre.length ? 'WARN' : 'OK  '} Pre-approved patterns: ${pre.length} active${pre.length ? ` (${pre.map((r) => `"${r.pattern}" on ${r.domain} until ${r.expiresAt}`).join('; ')})` : ''}`);
+  lines.push('OK   Uploads: gated off by default (allow_uploads:true per session, or human approval)');
+  lines.push(`OK   Saved sessions: ${env.AMIVERA_SAVED_DIR || path.join(os.homedir(), '.amivera', 'saved-sessions')} (pause_session/resume_session; files contain cookies)`);
   return lines;
 }
 
@@ -336,6 +368,11 @@ Usage:
   amivera --show-config       Show current engine choice and its source
   amivera --approve <id>      Approve a strict-approval request (human only)
   amivera --pending-approvals List strict-approval requests waiting for a human
+  amivera --approval-ui [port] Local approval web UI on 127.0.0.1 (token URL printed; approve/deny in your browser)
+  amivera --preapprove <domain> "<pattern>" [minutes]
+                              Pre-approve irreversible targets matching pattern on domain (default 30 min, max 24 h)
+  amivera --preapprovals      List active pre-approved patterns
+  amivera --revoke-preapproval <id|all>  Revoke a pre-approved pattern
   amivera --strict-approval   Turn strict approval on (saved; it is ON by default)
   amivera --no-strict-approval Turn strict approval OFF (saved; opt-out)
   amivera --doctor            Check Node, config, strict/SSRF posture, browsers, download dir
@@ -352,13 +389,21 @@ retries with approval_id. approved:true from the AI alone is NOT
 enough. Opt out: --no-strict-approval, AMIVERA_STRICT_APPROVAL=0,
 config "strictApproval": false, or open_session strict_approval:false.
 
+Pre-approved patterns (v1.1.0): "amivera --preapprove shop.example.com
+\"Add to cart\" 30" auto-allows matching irreversible targets on that
+domain until expiry. Human CLI only; no MCP tool can create one.
+List/revoke: --preapprovals / --revoke-preapproval <id|all>.
+Approval UI: "amivera --approval-ui" serves approve/deny buttons on
+127.0.0.1 only, behind a random token in the printed URL.
+
 SSRF guard: localhost, private/loopback/link-local IPs, *.local and
 cloud metadata endpoints are blocked by default (navigation,
 subresources, downloads). Opt in: allow_private:true,
 AMIVERA_ALLOW_PRIVATE=1, or name the exact host in allowed_domains.
 
 Downloads are gated off by default: allow_downloads:true per session,
-or one human approval per download click.
+or one human approval per download click. Uploads likewise:
+allow_uploads:true per session, or human approval per upload.
 
 Config (~/.amivera/config.json) is hot-reloaded: edits apply to new
 sessions/actions without restarting the MCP server.
@@ -400,6 +445,33 @@ export async function runCli(argv, { env = process.env, input = process.stdin, o
         output.write(`${r.id}  ${r.action} "${r.target}"  ${r.url || ''}  expires ${r.expiresAt}\n`);
       }
       return parsed;
+    }
+    case 'approval-ui': {
+      const ui = await startApprovalUi({ port: parsed.port, env });
+      output.write(`Amivera approval UI (this computer only):\n  ${ui.url}\n`);
+      output.write('Open that exact URL to approve/deny pending requests. Keep the token private. Ctrl+C to stop.\n');
+      return { ...parsed, url: ui.url, port: ui.port, close: ui.close, server: ui.server };
+    }
+    case 'preapprove': {
+      const record = addPreapproval(
+        { domain: parsed.domain, pattern: parsed.pattern, minutes: parsed.minutes }, env,
+      );
+      output.write(`Pre-approved: "${record.pattern}" on ${record.domain} for ${record.minutes} minutes (until ${record.expiresAt})\n`);
+      output.write(`Id: ${record.id} — revoke with: npx amivera --revoke-preapproval ${record.id}\n`);
+      return { ...parsed, record };
+    }
+    case 'preapprovals': {
+      const pre = listPreapprovals(env);
+      if (!pre.length) output.write('No active pre-approved patterns.\n');
+      for (const r of pre) {
+        output.write(`${r.id}  "${r.pattern}" on ${r.domain}  expires ${r.expiresAt}\n`);
+      }
+      return { ...parsed, preapprovals: pre };
+    }
+    case 'revoke-preapproval': {
+      const result = revokePreapproval(parsed.id, env);
+      output.write(`Revoked ${result.revoked} pre-approval(s); ${result.remaining} remaining.\n`);
+      return { ...parsed, result };
     }
     case 'doctor': {
       const lines = await doctorReport(env);

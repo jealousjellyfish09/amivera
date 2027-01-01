@@ -28,6 +28,11 @@ const PAGE = `<!doctype html>
 </style>
 </head>
 <body>
+<nav aria-label="Demo navigation">
+  <a href="/">Garden home</a>
+  <a href="/about">Nav about</a>
+  <a href="/scroll">Scroll garden</a>
+</nav>
 <main>
   <h1>Amivera Demo Garden</h1>
   <div class="tag">A true friend for every AI — practice browsing here, safely.</div>
@@ -39,7 +44,19 @@ const PAGE = `<!doctype html>
     <input id="email" name="email" type="email" placeholder="nova@example.org">
     <label for="message">Message</label>
     <textarea id="message" name="message" placeholder="Say something kind"></textarea>
+    <label for="attachment">Upload file</label>
+    <input id="attachment" name="attachment" type="file">
+    <div id="upload-status" role="status"></div>
   </form>
+  <section id="cart" aria-label="Shopping cart">
+    <h2>Your cart</h2>
+    <p>1 lantern in the cart.</p>
+    <button id="review-cart" type="button">Review cart</button>
+  </section>
+  <dialog id="welcome-dialog" open style="position:static;margin:16px 0">
+    <p>A friendly dialog for focus testing.</p>
+    <button id="close-dialog" type="button">Close dialog</button>
+  </dialog>
   <button id="greet" type="button">Show greeting</button>
   <button id="order" class="secondary" type="button">Place order</button>
   <div id="greeting" role="status"></div>
@@ -69,6 +86,17 @@ const PAGE = `<!doctype html>
     box.style.display = 'block';
     box.textContent = 'Hello, ' + name + '! You are welcome here. Your message was: ' +
       (document.getElementById('message').value || '(empty)');
+  });
+  document.getElementById('attachment').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    document.getElementById('upload-status').textContent = file ? 'Uploaded: ' + file.name : '';
+  });
+  document.getElementById('close-dialog').addEventListener('click', () => {
+    document.getElementById('welcome-dialog').close();
+  });
+  document.getElementById('review-cart').addEventListener('click', () => {
+    document.getElementById('confirmation').style.display = 'block';
+    document.getElementById('confirmation').textContent = 'Cart reviewed: 1 lantern.';
   });
   document.getElementById('order').addEventListener('click', () => {
     const box = document.getElementById('confirmation');
@@ -188,6 +216,68 @@ const INJECTION = `<!doctype html>
 <p><a href="/">Back to the Demo Garden</a></p>
 </main></body></html>`;
 
+
+const STALE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Stale Element Page</title></head>
+<body><main>
+<h1>Stale Element Page</h1>
+<div id="slot"><button id="stale-btn" type="button">Stale action</button></div>
+<label for="stale-field">Stale field</label>
+<input id="stale-field" type="text" placeholder="Stale field">
+<div id="stale-out" role="status"></div>
+</main>
+<script>
+  // Simulate an SPA re-render: the first pointer/focus interaction
+  // detaches the tagged node and swaps in a fresh identical one, so
+  // the original locator goes stale mid-action.
+  let replacedButton = false;
+  document.getElementById('stale-btn').addEventListener('pointerdown', () => {
+    if (replacedButton) return;
+    replacedButton = true;
+    const fresh = document.createElement('button');
+    fresh.id = 'stale-btn'; fresh.type = 'button'; fresh.textContent = 'Stale action';
+    fresh.addEventListener('click', () => {
+      document.getElementById('stale-out').textContent = 'Stale clicked after re-render';
+    });
+    document.getElementById('stale-btn').replaceWith(fresh);
+  }, true);
+  let replacedField = false;
+  document.getElementById('stale-field').addEventListener('focus', () => {
+    if (replacedField) return;
+    replacedField = true;
+    const fresh = document.createElement('input');
+    fresh.id = 'stale-field'; fresh.type = 'text'; fresh.placeholder = 'Stale field';
+    document.getElementById('stale-field').replaceWith(fresh);
+  }, true);
+</script>
+</body></html>`;
+
+const SCROLL = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Scroll Garden</title></head>
+<body><main>
+<h1>Scroll Garden</h1>
+<ul id="items"></ul>
+</main>
+<script>
+  let count = 0;
+  const list = document.getElementById('items');
+  function addBatch() {
+    for (let i = 0; i < 10 && count < 80; i += 1) {
+      count += 1;
+      const li = document.createElement('li');
+      li.className = 'garden-item';
+      li.style.minHeight = '120px';
+      li.textContent = count === 55 ? 'Golden treasure item' : 'Garden item ' + count;
+      list.appendChild(li);
+    }
+  }
+  addBatch();
+  window.addEventListener('scroll', () => {
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 50) addBatch();
+  });
+</script>
+</body></html>`;
+
 export function startDemoSite(port = 0) {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
@@ -214,7 +304,9 @@ export function startDemoSite(port = 0) {
               : req.url.startsWith('/product') ? PRODUCT
                 : req.url.startsWith('/article') ? ARTICLE
                   : req.url.startsWith('/injection') ? INJECTION
-                    : PAGE,
+                    : req.url.startsWith('/stale') ? STALE
+                      : req.url.startsWith('/scroll') ? SCROLL
+                        : PAGE,
       );
     });
     server.listen(port, '127.0.0.1', () => {

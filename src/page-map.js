@@ -17,6 +17,10 @@
  * deep (section, origin, attributes, geometry). A section filter and
  * max-elements cap let agents ask for a deeper map of one part of a
  * big page without blowing up context.
+ *
+ * v1.1 perception: focus regions (main|form|cart|nav|dialog or a CSS
+ * selector) map only that region, so truncation on big pages drops
+ * chrome the agent did not ask about instead of the controls it needs.
  */
 
 export function extractPageMapInPage(options = 200) {
@@ -24,6 +28,48 @@ export function extractPageMapInPage(options = 200) {
   const limit = Math.max(1, Math.min(2000, Number(opts.limit ?? opts.maxElements ?? 200) || 200));
   const detail = ['summary', 'standard', 'deep'].includes(opts.detail) ? opts.detail : 'standard';
   const sectionFilter = opts.section ? String(opts.section).trim().toLowerCase() : '';
+  const focus = opts.focus ? String(opts.focus).trim() : '';
+
+  // Focus region roots (v1.1). Named regions resolve to landmarks;
+  // anything else is treated as a CSS selector. No match / invalid
+  // selector is reported, never silently widened to the whole page.
+  const FOCUS_SELECTORS = {
+    main: 'main, [role="main"]',
+    form: 'form',
+    cart: '[id*="cart" i], [class*="cart" i], [aria-label*="cart" i], [id*="basket" i], [class*="basket" i], [aria-label*="basket" i], [id*="checkout" i], [class*="checkout" i]',
+    nav: 'nav, [role="navigation"]',
+    dialog: 'dialog, [role="dialog"], [aria-modal="true"]',
+  };
+  let focusRoots = null;
+  let focusError = null;
+  if (focus) {
+    try {
+      focusRoots = [...document.querySelectorAll(FOCUS_SELECTORS[focus.toLowerCase()] || focus)];
+      if (focus.toLowerCase() === 'form' && focusRoots.length > 1) {
+        // The form the agent means is the one with the most fields.
+        const fieldCount = (f) => f.querySelectorAll('input, textarea, select, button').length;
+        focusRoots = [[...focusRoots].sort((a, b) => fieldCount(b) - fieldCount(a))[0]];
+      }
+      if (!focusRoots.length) focusError = `No "${focus}" region found on this page.`;
+    } catch {
+      focusRoots = [];
+      focusError = `"${focus}" is not a known focus region (main|form|cart|nav|dialog) or a valid CSS selector.`;
+    }
+  }
+  function inFocus(el) {
+    if (!focusRoots) return true;
+    if (!focusRoots.length) return false;
+    // Walk out through shadow hosts / iframe elements: content inside
+    // them belongs to the region containing the host.
+    let node = el;
+    while (node) {
+      if (focusRoots.some((root) => root === node || root.contains(node))) return true;
+      const root = node.getRootNode?.();
+      node = root?.host || node.ownerDocument?.defaultView?.frameElement || null;
+      if (node === el) break;
+    }
+    return false;
+  }
 
   const SELECTOR = [
     'a[href]', 'button', 'input', 'textarea', 'select',
@@ -124,6 +170,7 @@ export function extractPageMapInPage(options = 200) {
   }
 
   function addEntry(el, root, origin) {
+    if (!inFocus(el)) return;
     if (!visible(el)) return;
     if (el.tagName === 'INPUT' && el.type === 'hidden') return;
     const role = roleOf(el);
@@ -191,6 +238,7 @@ export function extractPageMapInPage(options = 200) {
   }
 
   function addFrameEntry(iframe, origin, crossOrigin) {
+    if (!inFocus(iframe)) return;
     if (!visible(iframe)) return;
     const src = iframe.src || '';
     let host = '';
@@ -271,6 +319,7 @@ export function extractPageMapInPage(options = 200) {
     elements,
     totalFound,
     ...(sectionFilter ? { section: opts.section, matchedFound: pool.length } : {}),
+    ...(focus ? { focus, focusFound: Boolean(focusRoots?.length), ...(focusError ? { focusError } : {}) } : {}),
     detail,
     limit,
     truncated: pool.length > elements.length,

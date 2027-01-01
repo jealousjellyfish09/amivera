@@ -1,7 +1,8 @@
 /**
  * Amivera persistent config: ~/.amivera/config.json
  *
- * Stored choices: browser engine, strict approval, allow-private.
+ * Stored choices: browser engine, strict approval, allow-private,
+ * and human pre-approved approval patterns (v1.1, expiring).
  * Config is re-read from disk on every session/action resolution
  * (hot-reload): editing this file mid-process applies to the next
  * session/action, no MCP server restart needed.
@@ -46,6 +47,7 @@ export function loadConfig(env = process.env) {
       ...(engine ? { engine } : {}),
       ...(typeof parsed.strictApproval === 'boolean' ? { strictApproval: parsed.strictApproval } : {}),
       ...(typeof parsed.allowPrivate === 'boolean' ? { allowPrivate: parsed.allowPrivate } : {}),
+      ...(Array.isArray(parsed.preapprovals) ? { preapprovals: parsed.preapprovals } : {}),
       configPath, exists: true,
     };
   } catch {
@@ -60,10 +62,12 @@ export function saveConfig(patch, env = process.env) {
     ...(current.engine ? { engine: current.engine } : {}),
     ...(typeof current.strictApproval === 'boolean' ? { strictApproval: current.strictApproval } : {}),
     ...(typeof current.allowPrivate === 'boolean' ? { allowPrivate: current.allowPrivate } : {}),
+    ...(Array.isArray(current.preapprovals) && current.preapprovals.length ? { preapprovals: current.preapprovals } : {}),
     ...patch,
   };
   if (typeof next.strictApproval !== 'boolean') delete next.strictApproval;
   if (typeof next.allowPrivate !== 'boolean') delete next.allowPrivate;
+  if (!Array.isArray(next.preapprovals) || !next.preapprovals.length) delete next.preapprovals;
   if (next.engine) next.engine = normalizeEngine(next.engine);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
