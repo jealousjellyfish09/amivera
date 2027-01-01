@@ -59,6 +59,7 @@ const PAGE = `<!doctype html>
   </form>
 </main>
 <script>
+  console.log('Amivera demo ready');
   const saved = localStorage.getItem('amivera-demo-visitor');
   if (saved) document.getElementById('welcome').textContent = 'Welcome back, ' + saved + '.';
   document.getElementById('greet').addEventListener('click', () => {
