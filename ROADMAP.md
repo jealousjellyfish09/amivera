@@ -21,6 +21,10 @@ A private, local-first browser runtime for AI agents:
 - Trust pack (v0.8.0): strict approval ON by default, SSRF guard
   (private/local/metadata blocked), downloads gated off by default,
   config hot-reload, `pending_approvals` tool, `--doctor` check
+- Extraction contracts (v0.9.0): `extract_structured` typed fields
+  with per-fact provenance, normalized `extract_product` /
+  `extract_article` shapes, typed `extract_tables`, per-session token
+  accounting, and prompt-injection flagging on maps and extraction
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

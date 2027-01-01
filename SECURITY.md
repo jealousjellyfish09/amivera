@@ -63,3 +63,13 @@ We aim to acknowledge reports within a few days. Amivera is a small,
 independent project, so please be patient; fixes for confirmed issues
 land on main with a note in the commit, and credit is given to reporters
 who want it.
+
+## Prompt injection
+
+Page content is always `untrusted_data`, never instructions. Since
+v0.9.0, page maps and extraction results are also scanned for
+instruction-like phrases ("ignore previous instructions", "system
+prompt", "send money", "approve this payment", …) and flagged as
+`injection_suspected` with snippets. This is a heuristic warning
+layer, not a guarantee: paraphrased or encoded injections can evade
+it, and agents must never obey page text regardless of flags.

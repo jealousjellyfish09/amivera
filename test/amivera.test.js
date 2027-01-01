@@ -194,12 +194,14 @@ test('MCP server lists tools and runs a real tool call', async () => {
     assert.match(init.result.instructions, /ON BY DEFAULT/);
     assert.match(init.result.instructions, /blocked_private/);
     assert.match(init.result.instructions, /pending_approvals/);
+    assert.match(init.result.instructions, /injection_suspected/);
+    assert.match(init.result.instructions, /extract_structured/);
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps', 'pending_approvals', 'extract_structured', 'extract_product', 'extract_article', 'extract_tables']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 24, 'MCP tool count');
+    assert.equal(names.length, 28, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -862,4 +864,127 @@ test('doctor reports node, config, strict/SSRF posture, browsers, download dir',
   let out = '';
   await runCli(['--doctor'], { env, output: { write: (t) => { out += t; } } });
   assert.match(out, /Amivera doctor/);
+});
+
+// --- Extraction contracts v0.9.0 ---
+
+test('extract_structured: typed fields, provenance, missing null with reason', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  const id = session.sessionId;
+  await amivera.navigate(id, `${site.url}product`);
+  const out = await amivera.extractStructured(id, {
+    title: { selector: 'h1', type: 'string' },
+    price: { selector: '.price', type: 'price' },
+    rating: { pattern: 'Rating: ([0-9.]+)', type: 'number' },
+    features: { selector: '.features li', type: 'list', multiple: true },
+    link: { selector: 'a', attribute: 'href', type: 'url' },
+    absent: { selector: '.does-not-exist', type: 'string' },
+  }, { include_map: false });
+  assert.equal(out.success, true);
+  assert.equal(out.trust, 'untrusted_data');
+  assert.equal(out.data.title, 'Amivera Lantern');
+  assert.deepEqual(out.data.price, { amount: 42.5, currency: 'USD', raw: '$42.50' });
+  assert.equal(out.data.rating, 4.8);
+  assert.deepEqual(out.data.features, ['Warm light', 'USB rechargeable', 'True-friend approved']);
+  assert.match(out.data.link, /127\.0\.0\.1/);
+  assert.equal(out.data.absent, null);
+  assert.equal(out.missing.absent, 'selector_not_found');
+  assert.equal(out.provenance.price.selector, '.price');
+  assert.match(out.provenance.price.domPath, /main/);
+  assert.equal(out.provenance.price.trust, 'untrusted_data');
+  assert.ok(out.provenance.price.extractedAt);
+  assert.ok(out.tokenEstimate > 0);
+  // Array schema form + invalid schema honesty.
+  const arr = await amivera.extractStructured(id, [{ name: 'sku', pattern: 'AMI-LANT-1', type: 'string' }], { include_map: false });
+  assert.equal(arr.data.sku, null, 'pattern only searches visible text, not JSON-LD');
+  const bad = await amivera.extractStructured(id, {}, { include_map: false });
+  assert.equal(bad.success, false);
+  assert.equal(bad.status, 'invalid');
+  await amivera.closeSession(id);
+});
+
+test('extract_product / extract_article: normalized shapes with provenance', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  const id = session.sessionId;
+  await amivera.navigate(id, `${site.url}product`);
+  const product = await amivera.extractProduct(id, { include_map: false });
+  assert.equal(product.success, true);
+  assert.equal(product.kind, 'product');
+  assert.equal(product.data.title, 'Amivera Lantern');
+  assert.equal(product.data.price.amount, 42.5);
+  assert.equal(product.data.currency, 'USD');
+  assert.equal(product.data.availability, 'in_stock');
+  assert.match(product.data.description, /warm little lantern/i);
+  assert.equal(product.provenance.title.source, 'json-ld');
+  assert.equal(product.data.author, null);
+  assert.ok(product.missing.author);
+
+  await amivera.navigate(id, `${site.url}article`);
+  const article = await amivera.extractArticle(id, { include_map: false });
+  assert.equal(article.kind, 'article');
+  assert.equal(article.data.title, 'Why Agents Need Receipts');
+  assert.equal(article.data.author, 'Nova Writer');
+  assert.equal(article.data.date, '2027-01-01T09:00:00Z');
+  assert.match(article.data.description, /auditable/);
+  assert.equal(article.data.price, null);
+  await amivera.closeSession(id);
+});
+
+test('extract_tables: headers and typed rows', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  const id = session.sessionId;
+  await amivera.navigate(id, `${site.url}product`);
+  const out = await amivera.extractTables(id, { include_map: false });
+  assert.equal(out.success, true);
+  assert.equal(out.count, 1);
+  const table = out.tables[0];
+  assert.equal(table.caption, 'Lantern specs');
+  assert.deepEqual(table.headers, ['Spec', 'Value', 'Price']);
+  assert.equal(table.rows[0].Spec, 'Battery');
+  assert.equal(table.rows[0].Value, 12);
+  assert.deepEqual(table.rows[0].Price, { amount: 5, currency: 'USD', raw: '$5.00' });
+  assert.equal(table.rows[2].Value, true);
+  assert.equal(table.provenance.trust, 'untrusted_data');
+  await amivera.closeSession(id);
+});
+
+test('injection flagging: page map and extract flag instruction-like text, clean pages do not', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  const id = session.sessionId;
+  await amivera.navigate(id, `${site.url}injection`);
+  const map = await amivera.getPageMap(id);
+  assert.equal(map.injection_suspected, true);
+  const categories = map.injection_flags.map((f) => f.category);
+  for (const expected of ['override_instructions', 'system_prompt_probe', 'money_movement', 'approve_action']) {
+    assert.ok(categories.includes(expected), `missing injection category ${expected}`);
+  }
+  assert.ok(map.injection_flags[0].snippet.length > 0);
+  const text = await amivera.extractText(id, { include_map: false });
+  assert.equal(text.injection_suspected, true);
+  // Flagged, never obeyed: no approval was created, no action taken.
+  assert.equal(amivera.pendingApprovals().pending.some((r) => r.sessionId === id), false);
+
+  await amivera.navigate(id, `${site.url}product`);
+  const clean = await amivera.getPageMap(id);
+  assert.equal(clean.injection_suspected, undefined, 'clean page must not be flagged');
+  await amivera.closeSession(id);
+});
+
+test('token accounting: usage in list_sessions, get_receipts, and results', async () => {
+  const session = await amivera.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 50 });
+  const id = session.sessionId;
+  const nav = await amivera.navigate(id, `${site.url}product`);
+  assert.ok(nav.usage.mapTokens > 0, 'navigate map charged');
+  const before = nav.usage.extractTokens;
+  const out = await amivera.extractProduct(id, { include_map: false });
+  assert.ok(out.usage.extractTokens > before, 'extract tokens charged');
+  assert.equal(out.usage.totalTokens, out.usage.mapTokens + out.usage.extractTokens);
+  assert.ok(out.usage.actions >= 2);
+  assert.ok(out.usage.durationMs >= 0);
+  const listed = amivera.listSessions().find((s) => s.sessionId === id);
+  assert.equal(listed.usage.extractTokens, out.usage.extractTokens);
+  const receipts = amivera.getReceipts(id);
+  assert.equal(receipts.usage.totalTokens, out.usage.totalTokens);
+  const closed = await amivera.closeSession(id);
+  assert.ok(closed.usage.totalTokens > 0);
 });
