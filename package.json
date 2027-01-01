@@ -13,6 +13,7 @@
   },
   "files": [
     "src",
+    "assets",
     "README.md",
     "LICENSE",
     "BENCHMARK.md",
