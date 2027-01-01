@@ -1,12 +1,12 @@
 {
   "summary": {
-    "generatedAt": "2027-01-01T11:03:55.738Z",
+    "generatedAt": "2027-01-01T14:27:59.621Z",
     "engine": "firefox",
     "fallbackReason": null,
     "tasksTotal": 9,
     "tasksPassed": 9,
     "successRatePct": 100,
-    "avgDurationMs": 653,
+    "avgDurationMs": 1257,
     "totalActions": 39,
     "totalPageMapTokens": 6515,
     "totalRawHtmlTokens": 24261,
@@ -21,10 +21,10 @@
       "success": true,
       "detail": "cheapest=Ceramic Mug $9.50 of 8 products, map elements=29",
       "actions": 3,
-      "durationMs": 760,
+      "durationMs": 1693,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/shop",
+          "url": "http://127.0.0.1:34849/shop",
           "title": "Shop — Amivera Bench Market",
           "elements": 29,
           "pageMapTokens": 557,
@@ -44,10 +44,10 @@
       "success": true,
       "detail": "clicked button:add-to-cart#3, cart line: Cart (1): Linen Notebook",
       "actions": 4,
-      "durationMs": 732,
+      "durationMs": 836,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/shop",
+          "url": "http://127.0.0.1:34849/shop",
           "title": "Shop — Amivera Bench Market",
           "elements": 29,
           "pageMapTokens": 557,
@@ -55,7 +55,7 @@
           "visibleTextTokens": 172
         },
         {
-          "url": "http://127.0.0.1:33807/shop",
+          "url": "http://127.0.0.1:34849/shop",
           "title": "Shop — Amivera Bench Market",
           "elements": 29,
           "pageMapTokens": 557,
@@ -75,10 +75,10 @@
       "success": true,
       "detail": "filled=3 fields, result line: 1 result(s) found",
       "actions": 4,
-      "durationMs": 603,
+      "durationMs": 1039,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/search",
+          "url": "http://127.0.0.1:34849/search",
           "title": "Search — Amivera Bench Market",
           "elements": 17,
           "pageMapTokens": 355,
@@ -86,7 +86,7 @@
           "visibleTextTokens": 151
         },
         {
-          "url": "http://127.0.0.1:33807/search",
+          "url": "http://127.0.0.1:34849/search",
           "title": "Search — Amivera Bench Market",
           "elements": 17,
           "pageMapTokens": 366,
@@ -106,10 +106,10 @@
       "success": true,
       "detail": "step1=ok step2=ok create=ok",
       "actions": 6,
-      "durationMs": 926,
+      "durationMs": 1822,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/signup",
+          "url": "http://127.0.0.1:34849/signup",
           "title": "Sign up — Amivera Bench Market",
           "elements": 17,
           "pageMapTokens": 347,
@@ -117,7 +117,7 @@
           "visibleTextTokens": 76
         },
         {
-          "url": "http://127.0.0.1:33807/signup",
+          "url": "http://127.0.0.1:34849/signup",
           "title": "Sign up — Amivera Bench Market",
           "elements": 19,
           "pageMapTokens": 413,
@@ -125,7 +125,7 @@
           "visibleTextTokens": 91
         },
         {
-          "url": "http://127.0.0.1:33807/signup",
+          "url": "http://127.0.0.1:34849/signup",
           "title": "Sign up — Amivera Bench Market",
           "elements": 19,
           "pageMapTokens": 416,
@@ -145,10 +145,10 @@
       "success": true,
       "detail": "headline=\"Why agents need page maps, not pixels\" author=Mira Chen date=2026-12-15",
       "actions": 2,
-      "durationMs": 220,
+      "durationMs": 553,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/article",
+          "url": "http://127.0.0.1:34849/article",
           "title": "Article — Amivera Bench Market",
           "elements": 14,
           "pageMapTokens": 292,
@@ -168,10 +168,10 @@
       "success": true,
       "detail": "rows=8 top=Dhaka $128,400 Sylhet orders=81",
       "actions": 2,
-      "durationMs": 171,
+      "durationMs": 450,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/data",
+          "url": "http://127.0.0.1:34849/data",
           "title": "Regional sales data — Amivera Bench Market",
           "elements": 13,
           "pageMapTokens": 264,
@@ -191,10 +191,10 @@
       "success": true,
       "detail": "disabled click status=disabled, dialog in map=true",
       "actions": 6,
-      "durationMs": 765,
+      "durationMs": 1416,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/modal",
+          "url": "http://127.0.0.1:34849/modal",
           "title": "Product details — Amivera Bench Market",
           "elements": 15,
           "pageMapTokens": 303,
@@ -202,7 +202,7 @@
           "visibleTextTokens": 86
         },
         {
-          "url": "http://127.0.0.1:33807/modal",
+          "url": "http://127.0.0.1:34849/modal",
           "title": "Product details — Amivera Bench Market",
           "elements": 17,
           "pageMapTokens": 339,
@@ -210,7 +210,7 @@
           "visibleTextTokens": 125
         },
         {
-          "url": "http://127.0.0.1:33807/modal",
+          "url": "http://127.0.0.1:34849/modal",
           "title": "Product details — Amivera Bench Market",
           "elements": 15,
           "pageMapTokens": 303,
@@ -230,10 +230,10 @@
       "success": true,
       "detail": "page1=true page2=true page3=true",
       "actions": 6,
-      "durationMs": 1171,
+      "durationMs": 2114,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/catalog?page=1",
+          "url": "http://127.0.0.1:34849/catalog?page=1",
           "title": "Catalog page 1 — Amivera Bench Market",
           "elements": 14,
           "pageMapTokens": 280,
@@ -241,7 +241,7 @@
           "visibleTextTokens": 74
         },
         {
-          "url": "http://127.0.0.1:33807/catalog?page=2",
+          "url": "http://127.0.0.1:34849/catalog?page=2",
           "title": "Catalog page 2 — Amivera Bench Market",
           "elements": 15,
           "pageMapTokens": 302,
@@ -249,7 +249,7 @@
           "visibleTextTokens": 80
         },
         {
-          "url": "http://127.0.0.1:33807/catalog?page=3",
+          "url": "http://127.0.0.1:34849/catalog?page=3",
           "title": "Catalog page 3 — Amivera Bench Market",
           "elements": 14,
           "pageMapTokens": 282,
@@ -269,10 +269,10 @@
       "success": true,
       "detail": "order blocked=approval_required, delete blocked=approval_required, approved=ok",
       "actions": 6,
-      "durationMs": 533,
+      "durationMs": 1394,
       "pages": [
         {
-          "url": "http://127.0.0.1:33807/checkout",
+          "url": "http://127.0.0.1:34849/checkout",
           "title": "Checkout — Amivera Bench Market",
           "elements": 15,
           "pageMapTokens": 291,
@@ -280,7 +280,7 @@
           "visibleTextTokens": 70
         },
         {
-          "url": "http://127.0.0.1:33807/checkout",
+          "url": "http://127.0.0.1:34849/checkout",
           "title": "Checkout — Amivera Bench Market",
           "elements": 15,
           "pageMapTokens": 291,

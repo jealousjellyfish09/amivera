@@ -29,7 +29,7 @@ browser runtime for AI agents. Thank you for wanting to help build it.
 
 ## Development setup
 
-You need Node.js 18 or newer.
+You need Node.js 20 or newer.
 
 ```bash
 npm install
