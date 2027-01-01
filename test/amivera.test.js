@@ -292,7 +292,7 @@ test('page map: big pages truncate by priority and flag consent banners', async 
   await amivera.closeSession(id);
 });
 
-// --- Engine chooser (v0.5.0) ---
+// --- Engine chooser (v0.5.1) ---
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -371,4 +371,115 @@ test('get_engine / set_engine and per-session engine param', async () => {
     amivera.requestedEngine = before_.engine;
     amivera.engineSource = before_.source;
   }
+});
+
+// --- Review fixes v0.5.1: allowlist everywhere + strict approval ---
+import { approvePending, listPendingApprovals } from '../src/approval.js';
+import { resolveStrictApproval } from '../src/config.js';
+
+test('allowlist: external link click is blocked, session stays on allowed page', async () => {
+  const id = await freshSession();
+  const clicked = await amivera.clickByName(id, 'External example site');
+  assert.equal(clicked.success, false);
+  assert.equal(clicked.status, 'blocked_domain');
+  assert.equal(clicked.blockedDomain, 'example.com');
+  assert.equal(clicked.receipt.status, 'blocked_domain');
+  const map = await amivera.getPageMap(id);
+  assert.match(map.url, /127\.0\.0\.1/, 'must stay on the allowed page');
+  assert.match(map.title, /Demo Garden/);
+  await amivera.closeSession(id);
+});
+
+test('allowlist: redirect chain to outside domain is blocked', async () => {
+  const id = await freshSession();
+  const clicked = await amivera.clickByName(id, 'Redirect outside');
+  assert.equal(clicked.success, false);
+  assert.equal(clicked.status, 'blocked_domain');
+  const map = await amivera.getPageMap(id);
+  assert.match(map.url, /127\.0\.0\.1/);
+  // Direct navigate to an allowed URL that redirects outside, too.
+  const nav = await amivera.navigate(id, `${site.url}redirect-outside`);
+  assert.equal(nav.success, false);
+  assert.equal(nav.status, 'blocked_domain');
+  const map2 = await amivera.getPageMap(id);
+  assert.match(map2.url, /127\.0\.0\.1/);
+  await amivera.closeSession(id);
+});
+
+test('allowlist: external popup and external form submit are blocked', async () => {
+  const id = await freshSession();
+  const popup = await amivera.clickByName(id, 'External popup site');
+  assert.equal(popup.success, false);
+  assert.equal(popup.status, 'blocked_domain');
+  let map = await amivera.getPageMap(id);
+  assert.match(map.url, /127\.0\.0\.1/);
+  const submit = await amivera.clickByName(id, 'Send outside');
+  assert.equal(submit.success, false);
+  assert.equal(submit.status, 'blocked_domain');
+  map = await amivera.getPageMap(id);
+  assert.match(map.url, /127\.0\.0\.1/);
+  await amivera.closeSession(id);
+});
+
+test('strict approval: approved=true alone fails; human CLI approval works once', async () => {
+  const env = tempConfigEnv();
+  const approvalEnv = { ...env, AMIVERA_APPROVAL_DIR: path.join(path.dirname(env.AMIVERA_CONFIG_PATH), 'approvals') };
+  const prevDir = process.env.AMIVERA_APPROVAL_DIR;
+  const prevCfg = process.env.AMIVERA_CONFIG_PATH;
+  process.env.AMIVERA_APPROVAL_DIR = approvalEnv.AMIVERA_APPROVAL_DIR;
+  process.env.AMIVERA_CONFIG_PATH = env.AMIVERA_CONFIG_PATH;
+  const strict = new Amivera({ strictApproval: true });
+  try {
+    const session = await strict.openSession({ allowedDomains: ['127.0.0.1'], maxActions: 20 });
+    assert.equal(session.strictApproval, true);
+    const id = session.sessionId;
+    await strict.navigate(id, site.url);
+    // AI tries to self-approve: must fail in strict mode.
+    const selfApproved = await strict.clickByName(id, 'Place order', { approved: true });
+    assert.equal(selfApproved.success, false);
+    assert.equal(selfApproved.status, 'approval_required');
+    assert.ok(selfApproved.approvalId, 'strict mode returns a pending approval id');
+    let extracted = await strict.extractText(id);
+    assert.doesNotMatch(extracted.text, /Order confirmed/);
+    // Retry before human approval: still blocked, new pending id.
+    const early = await strict.clickByName(id, 'Place order', { approval_id: selfApproved.approvalId });
+    assert.equal(early.success, false);
+    assert.equal(early.status, 'approval_required');
+    // Human approves via the CLI path (same code `amivera --approve` runs).
+    assert.ok(listPendingApprovals(approvalEnv).some((r) => r.id === early.approvalId));
+    let out = '';
+    await runCli(['--approve', early.approvalId], { env: approvalEnv, output: { write: (t) => { out += t; } } });
+    assert.match(out, /Approved: click_by_name "Place order"/);
+    const approved = await strict.clickByName(id, 'Place order', { approval_id: early.approvalId });
+    assert.equal(approved.success, true);
+    extracted = await strict.extractText(id);
+    assert.match(extracted.text, /Order confirmed/);
+    // One-time: replaying the same approval id must not work again.
+    const replay = await strict.clickByName(id, 'Place order', { approval_id: early.approvalId });
+    assert.equal(replay.success, false);
+    assert.equal(replay.status, 'approval_required');
+    await strict.closeSession(id);
+  } finally {
+    await strict.shutdown();
+    if (prevDir === undefined) delete process.env.AMIVERA_APPROVAL_DIR; else process.env.AMIVERA_APPROVAL_DIR = prevDir;
+    if (prevCfg === undefined) delete process.env.AMIVERA_CONFIG_PATH; else process.env.AMIVERA_CONFIG_PATH = prevCfg;
+  }
+});
+
+test('strict approval config resolution + CLI flags', async () => {
+  const env = tempConfigEnv();
+  assert.deepEqual(resolveStrictApproval({ env }), { strict: false, source: 'default' });
+  assert.deepEqual(resolveStrictApproval({ env: { ...env, AMIVERA_STRICT_APPROVAL: '1' } }), { strict: true, source: 'env' });
+  assert.deepEqual(resolveStrictApproval({ param: false, env: { ...env, AMIVERA_STRICT_APPROVAL: '1' } }), { strict: false, source: 'param' });
+  saveConfig({ strictApproval: true }, env);
+  assert.deepEqual(resolveStrictApproval({ env }), { strict: true, source: 'config' });
+  assert.equal(loadConfig(env).strictApproval, true);
+  // Saving engine must not wipe strictApproval, and vice versa.
+  saveConfig({ engine: 'chromium' }, env);
+  assert.equal(loadConfig(env).strictApproval, true);
+  assert.equal(loadConfig(env).engine, 'chromium');
+  assert.deepEqual(parseArgs(['--approve', 'abc-123']), { command: 'approve', approvalId: 'abc-123' });
+  assert.deepEqual(parseArgs(['--pending-approvals']), { command: 'pending-approvals' });
+  assert.deepEqual(parseArgs(['--strict-approval']), { command: 'set-strict-approval', strict: true });
+  assert.throws(() => approvePending('nope', env), /No pending approval/);
 });
