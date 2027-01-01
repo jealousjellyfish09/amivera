@@ -14,6 +14,10 @@ A private, local-first browser runtime for AI agents:
 - Hard sites (v0.6.0): shadow DOM + iframe page maps, deeper maps on
   demand, multi-tab, downloads with allowlist + size cap, wait_for
   dynamic content, receipt queries and failure explanations
+- Routing pack (v0.7.0): one-call `browse`, maps + `suggested_next` in
+  action results, `run_steps` batching, MCP routing instructions, and
+  `--print-config` snippets for Claude Desktop/Code, Cursor, VS Code,
+  OpenCode — fewer round trips, so agents actually route here
 - Benchmarks in the repo, with honest numbers and limits
 
 Near-term work: harden page maps on complex real-world pages, improve

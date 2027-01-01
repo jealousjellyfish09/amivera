@@ -176,12 +176,16 @@ test('MCP server lists tools and runs a real tool call', async () => {
   try {
     const init = await rpc('initialize', { protocolVersion: '2024-11-05' });
     assert.equal(init.result.serverInfo.name, 'amivera');
+    assert.match(init.result.instructions, /interactive/);
+    assert.match(init.result.instructions, /plain fetch is cheaper/);
+    assert.match(init.result.instructions, /untrusted_data/);
+    assert.match(init.result.instructions, /--approve/);
     const list = await rpc('tools/list');
     const names = list.result.tools.map((t) => t.name);
-    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure']) {
+    for (const expected of ['open_session', 'navigate', 'get_page_map', 'click_by_name', 'fill_form', 'extract_text', 'screenshot', 'close_session', 'get_receipts', 'get_engine', 'set_engine', 'list_tabs', 'open_tab', 'switch_tab', 'close_tab', 'list_downloads', 'wait_for', 'explain_last_failure', 'browse', 'run_steps']) {
       assert.ok(names.includes(expected), `missing MCP tool ${expected}`);
     }
-    assert.equal(names.length, 21, 'MCP tool count');
+    assert.equal(names.length, 23, 'MCP tool count');
     const engineInfo = await rpc('tools/call', { name: 'get_engine', arguments: {} });
     assert.ok(['firefox', 'chromium'].includes(JSON.parse(engineInfo.result.content[0].text).engine));
     const opened = await rpc('tools/call', { name: 'open_session', arguments: { allowed_domains: ['127.0.0.1'] } });
@@ -629,4 +633,73 @@ test('receipt filters and explain_last_failure', async () => {
   assert.match(explained.page.url, /127\.0\.0\.1/);
   assert.ok(explained.recentReceipts.length <= 5);
   await amivera.closeSession(id);
+});
+
+// --- Routing pack v0.7.0: fewer round trips ---
+
+test('browse is one call: session + navigate + page map + suggested_next', async () => {
+  const result = await amivera.browse({ url: site.url, allowed_domains: ['127.0.0.1'] });
+  assert.equal(result.success, true);
+  assert.ok(result.sessionId);
+  assert.ok(result.pageMap.elements.some((e) => e.name === 'Show greeting'));
+  assert.equal(result.pageMap.detail, 'summary');
+  assert.ok(result.suggested_next.some((a) => a.action === 'click_by_name' && a.name === 'Show greeting'));
+  assert.ok(result.suggested_next.some((a) => a.action === 'fill_form' && a.field === 'Your name'));
+  const order = result.suggested_next.find((a) => a.name === 'Place order');
+  assert.equal(order.approvalNeeded, true, 'irreversible suggestion must be flagged');
+  await amivera.closeSession(result.sessionId);
+});
+
+test('open_session with url returns map; action results include map unless opted out', async () => {
+  const opened = await amivera.openSession({ url: site.url, allowedDomains: ['127.0.0.1'] });
+  assert.equal(opened.success, true);
+  assert.ok(opened.pageMap.elements.length > 3);
+  const id = opened.sessionId;
+  const click = await amivera.clickByName(id, 'Show greeting');
+  assert.equal(click.success, true);
+  assert.ok(click.pageMap, 'click result carries updated map');
+  assert.ok(Array.isArray(click.suggested_next));
+  const bare = await amivera.clickByName(id, 'Show greeting', { include_map: false });
+  assert.equal(bare.pageMap, undefined);
+  assert.equal(bare.suggested_next, undefined);
+  await amivera.closeSession(id);
+});
+
+test('run_steps batches a flow and stops on approval', async () => {
+  const opened = await amivera.browse({ url: site.url, allowed_domains: ['127.0.0.1'] });
+  const id = opened.sessionId;
+  const flow = await amivera.runSteps(id, [
+    { action: 'fill', fields: { 'Your name': 'Nova' } },
+    { action: 'click', name: 'Show greeting' },
+    { action: 'extract' },
+  ]);
+  assert.equal(flow.success, true);
+  assert.equal(flow.completed, 3);
+  assert.equal(flow.receipts.length, 3);
+  assert.match(flow.results[2].text, /Hello, Nova!/);
+  assert.ok(flow.pageMap.elements.length > 3);
+  assert.equal(flow.results[0].pageMap, undefined, 'step maps stripped, final map only');
+
+  const stopped = await amivera.runSteps(id, [
+    { action: 'click', name: 'Place order' },
+    { action: 'extract' },
+  ]);
+  assert.equal(stopped.success, false);
+  assert.equal(stopped.status, 'approval_required');
+  assert.equal(stopped.stoppedAt, 0);
+  assert.equal(stopped.results.length, 1, 'steps after approval stop must not run');
+  await amivera.closeSession(id);
+});
+
+test('print-config snippets for every client', async () => {
+  const { printConfig, parseArgs, CONFIG_CLIENTS } = await import('../src/cli.js');
+  for (const client of CONFIG_CLIENTS) {
+    assert.match(printConfig(client), /amivera/, client);
+  }
+  assert.match(printConfig('claude-code'), /claude mcp add amivera/);
+  assert.match(printConfig('vscode'), /"servers"/);
+  assert.match(printConfig('opencode'), /"type": "local"/);
+  assert.match(printConfig('claude-desktop'), /"mcpServers"/);
+  assert.deepEqual(parseArgs(['--print-config', 'cursor']), { command: 'print-config', client: 'cursor' });
+  assert.throws(() => printConfig('nope'), /Unknown client/);
 });

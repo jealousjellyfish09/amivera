@@ -72,6 +72,16 @@ receipt for every action. No account. No telemetry.
   allowlist and a size cap (`max_download_bytes`, default 100 MB;
   oversized files are deleted). `list_downloads` shows filename, path,
   size, source URL, and status; every download gets a receipt.
+- **Few round trips (v0.7.0)**: `browse {url, allowed_domains}` opens a
+  session, navigates, and returns the page map + `suggested_next` in
+  **one call**. Action results include the updated summary `pageMap` and
+  `suggested_next` (irreversible targets flagged `approvalNeeded`) by
+  default — set `include_map: false` to save tokens. `run_steps`
+  batches a known navigate/click/fill/wait/extract sequence in one call,
+  stopping on failure or `approval_required`, with per-step receipts.
+  The MCP `initialize` response carries routing instructions: use
+  Amivera for interactive/JS-heavy/login/multi-step/form/download work;
+  a plain fetch is cheaper for a static text read.
 - **Dynamic pages + observability**: `wait_for` waits for an element
   name, visible text, or URL substring with an honest timeout failure.
   `get_receipts` filters by `last_n` / `status` / `action` / `success`,
@@ -159,7 +169,7 @@ ambiguous there). Method, per-page numbers, and limits:
 
 Amivera is published on [npm](https://www.npmjs.com/package/amivera)
 and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
-as `io.github.jealousjellyfish09/amivera` (v0.6.0). One-time browser download
+as `io.github.jealousjellyfish09/amivera` (v0.7.0). One-time browser download
 (Amivera does **not** auto-download browsers on install):
 
 ```bash
@@ -185,6 +195,36 @@ Then point any MCP client at it — no clone needed:
 `npx -y amivera` runs the `amivera-mcp` stdio server. On Windows
 PowerShell with script execution disabled, use `npx.cmd` instead of `npx`.
 
+Print a ready-to-paste snippet for your client:
+
+```bash
+npx amivera --print-config claude-desktop   # or claude-code | cursor | vscode | opencode | generic
+```
+
+**Claude Code** (one command):
+
+```bash
+claude mcp add amivera -- npx -y amivera
+```
+
+**Claude Desktop** (Settings → Developer → Edit Config, then restart)
+and **Cursor** (`~/.cursor/mcp.json`) use the `mcpServers` JSON above.
+
+**VS Code** (`.vscode/mcp.json`):
+
+```json
+{ "servers": { "amivera": { "type": "stdio", "command": "npx", "args": ["-y", "amivera"] } } }
+```
+
+**OpenCode** (`opencode.json`):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": { "amivera": { "type": "local", "command": ["npx", "-y", "amivera"], "enabled": true } }
+}
+```
+
 ### From a clone
 
 Start the server with `npm run mcp`, or point your MCP client at it
@@ -206,8 +246,10 @@ Start the server with `npm run mcp`, or point your MCP client at it
 
 | Tool | What it does |
 | --- | --- |
-| `open_session` | Open an isolated private session. Optional `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`. |
-| `navigate` | Go to a URL. Returns a receipt with diff. |
+| `browse` | **Start here**: one call — open session + navigate + page map + `suggested_next`. Optional `allowed_domains`, `engine`. |
+| `run_steps` | Batch navigate/click/fill/wait/extract steps in one call; stops on failure/approval; per-step receipts + final map. |
+| `open_session` | Open an isolated private session. Optional `url` (navigate + map in same result), `allowed_domains`, `max_actions`, `engine` (`firefox`/`chromium`), `download_dir`, `max_download_bytes`. |
+| `navigate` | Go to a URL. Returns receipt + updated `pageMap` + `suggested_next` (`include_map: false` to opt out). |
 | `get_page_map` | Structured elements with stable ids/names + token estimate. Optional `detail` (`summary`/`standard`/`deep`), `section`, `max_elements`. Traverses open shadow DOM + same-origin iframes. |
 | `click_by_name` | Click by accessible name. Approval gate for irreversible actions (`approved`, or `approval_id` in strict mode). Blocked outside `allowed_domains`. |
 | `fill_form` | Fill fields by name/label/placeholder. |
