@@ -4,6 +4,12 @@
 
 **The true friend for every AI.**
 
+**Watch the 30-second launch demo:**
+
+https://github.com/user-attachments/assets/640c81fc-2c96-42d8-942e-31cce72cbccf
+
+
+
 [![npm](https://img.shields.io/npm/v/amivera?color=0d9488&label=npm)](https://www.npmjs.com/package/amivera)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.jealousjellyfish09%2Famivera-0f766e)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
 [![GitHub release](https://img.shields.io/github/v/release/jealousjellyfish09/amivera?color=f59e0b)](https://github.com/jealousjellyfish09/amivera/releases/latest)
