@@ -8,6 +8,7 @@
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.jealousjellyfish09%2Famivera-0f766e)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera)
 [![GitHub release](https://img.shields.io/github/v/release/jealousjellyfish09/amivera?color=f59e0b)](https://github.com/jealousjellyfish09/amivera/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![jealousjellyfish09/amivera MCP server](https://glama.ai/mcp/servers/jealousjellyfish09/amivera/badges/score.svg)](https://glama.ai/mcp/servers/jealousjellyfish09/amivera)
 
 **Published:** [npm package `amivera`](https://www.npmjs.com/package/amivera) ·
 [MCP Registry listing](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.jealousjellyfish09/amivera) ·
